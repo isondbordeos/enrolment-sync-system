@@ -49,7 +49,7 @@ final class SyncCliArgumentsTest extends TestCase
     #[Test]
     public function import_of_missing_file_fails_with_a_clear_message(): void
     {
-        $process = $this->sync(['import', '--file', '/no/such/file.csv']);
+        $process = $this->sync(['import', '--file', '/no/such/file.csv', '--dry-run']);
 
         // 1 = runtime failure: the command line was fine, but the file isn't there.
         $this->assertSame(1, $process->getExitCode());
