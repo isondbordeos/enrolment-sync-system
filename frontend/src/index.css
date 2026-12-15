@@ -1,52 +1,63 @@
+/*
+ * Styles for the whole app. Plain CSS with "custom properties" (variables,
+ * written --name and read with var(--name)): colours are defined once at
+ * the top, and the dark-mode block only has to change those variables.
+ */
+
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+  --text: #1f2933;
+  --muted: #616e7c;
+  --bg: #f5f7fa;
+  --card: #ffffff;
+  --border: #d9e2ec;
+  --accent: #2f6fde;
+  --accent-text: #ffffff;
+  --error: #b42318;
+  --success: #067647;
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+  /* One colour pair (background + text) per action, reused by the count
+     tiles and the row badges, so "skip" looks the same everywhere. */
+  --create-bg: #dcfae6;
+  --create: #067647;
+  --update-bg: #dbeafe;
+  --update: #1d4ed8;
+  --unchanged-bg: #eef2f6;
+  --unchanged: #475467;
+  --skip-bg: #fef0c7;
+  --skip: #93370d;
+  --conflict-bg: #fee4e2;
+  --conflict: #b42318;
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
   color: var(--text);
   background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
+  /* Tell the browser both themes are supported (form controls follow suit). */
+  color-scheme: light dark;
 }
 
+/* Dark mode: same layout, different variable values. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
+    --text: #e4e7eb;
+    --muted: #9aa5b1;
+    --bg: #111418;
+    --card: #1b1f24;
+    --border: #2d333b;
+    --accent: #5b8def;
+    --error: #f97066;
+    --success: #47cd89;
+    --create-bg: #053321;
+    --create: #75e0a7;
+    --update-bg: #172554;
+    --update: #93c5fd;
+    --unchanged-bg: #262b33;
+    --unchanged: #cdd5df;
+    --skip-bg: #4e1d09;
+    --skip: #fec84b;
+    --conflict-bg: #55160c;
+    --conflict: #fda29b;
   }
 }
 
@@ -54,58 +65,311 @@ body {
   margin: 0;
 }
 
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
+/* --- Layout ------------------------------------------------------------------ */
+
+.site-header {
   display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 24px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
 }
 
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
+.brand {
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--text);
+  text-decoration: none;
 }
 
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
+main {
+  max-width: 1200px;
+  margin: 24px auto;
+  padding: 0 16px;
+  display: grid;
+  gap: 16px;
 }
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px 24px;
+}
+
+h2,
+h3 {
   margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
 }
+
+h3 {
+  margin-top: 16px;
+  font-size: 16px;
+}
+
 p {
+  margin: 8px 0;
+}
+
+/* A heading with things beside it (badge, filter), wrapping on small screens. */
+.title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.title-row h2,
+.title-row h3 {
+  margin: 0;
+  margin-right: auto; /* Pushes everything after the heading to the right. */
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--error);
+}
+
+.success {
+  color: var(--success);
+  font-weight: 600;
+}
+
+/* --- Buttons and links -------------------------------------------------------- */
+
+button,
+.button {
+  font: inherit;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+/* A button that looks like a link. */
+button.link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.panel {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* --- Upload ------------------------------------------------------------------- */
+
+.dropzone {
+  display: block;
+  margin: 12px 0;
+  padding: 32px;
+  text-align: center;
+  border: 2px dashed var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.dropzone.dragging,
+.dropzone:hover {
+  border-color: var(--accent);
+}
+
+/* Hidden from view but still usable by keyboard and screen readers
+   (display: none would make the file input unreachable). */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Show keyboard focus on the drop zone when its hidden input is focused. */
+.dropzone:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+
+.recent {
+  list-style: none;
+  padding: 0;
   margin: 0;
 }
 
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
+.recent li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
 }
 
-code {
-  font-size: 15px;
-  line-height: 135%;
+/* --- Badges and count tiles ---------------------------------------------------- */
+
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status-previewed {
+  background: var(--update-bg);
+  color: var(--update);
+}
+.status-applying {
+  background: var(--skip-bg);
+  color: var(--skip);
+}
+.status-applied {
+  background: var(--create-bg);
+  color: var(--create);
+}
+
+/* One rule per action sets the colour pair, for badges and tiles alike. */
+.action-create {
+  background: var(--create-bg);
+  color: var(--create);
+}
+.action-update {
+  background: var(--update-bg);
+  color: var(--update);
+}
+.action-unchanged {
+  background: var(--unchanged-bg);
+  color: var(--unchanged);
+}
+.action-skip {
+  background: var(--skip-bg);
+  color: var(--skip);
+}
+.action-conflict {
+  background: var(--conflict-bg);
+  color: var(--conflict);
+}
+
+/* The five tiles sit in a row that wraps on narrow screens. */
+.counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.count {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px 14px;
+  border: 2px solid transparent;
+}
+
+.count.selected {
+  border-color: currentColor; /* The tile's own text colour. */
+}
+
+.count-number {
+  font-size: 24px;
+  font-weight: 700;
+  /* Digits of equal width, so numbers don't jiggle when they change. */
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Rows table ------------------------------------------------------------------ */
+
+.table-wrap {
+  overflow-x: auto;
+  margin-top: 12px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+th {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+td.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+td.message {
+  max-width: 360px;
+  color: var(--muted);
+}
+
+.inline {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+select {
+  font: inherit;
   padding: 4px 8px;
-  background: var(--code-bg);
+}
+
+.pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+/* --- Header status dot ------------------------------------------------------------ */
+
+.api-status {
+  font-size: 13px;
+}
+.api-status.up {
+  color: var(--success);
+}
+.api-status.down {
+  color: var(--error);
 }
