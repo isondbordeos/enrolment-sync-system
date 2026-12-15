@@ -6,7 +6,7 @@ namespace App\Console\Commands;
 
 use App\Import\Action;
 use App\Import\Importer;
-use App\Import\ImportFileException;
+use App\Import\ImportException;
 use App\Import\ImportReport;
 use App\Import\RowResult;
 use Illuminate\Database\QueryException;
@@ -66,19 +66,17 @@ final class ImportCommand extends SyncCommand
             ));
         }
 
-        if (! $this->option('dry-run')) {
-            // Implemented in step 5.
-            $this->error('Applying an import is not implemented yet. Use --dry-run to preview.');
-
-            return ExitCode::FAILURE;
-        }
+        // A flag option is true when given, false when not.
+        $dryRun = (bool) $this->option('dry-run');
 
         try {
             $format === 'json'
-                ? $this->previewAsJson($importer, $file)
-                : $this->previewAsText($importer, $file);
-        } catch (ImportFileException $e) {
-            // The file as a whole is unusable: missing, empty, wrong columns...
+                ? $this->printJson($importer, $file, $dryRun)
+                : $this->printText($importer, $file, $dryRun);
+        } catch (ImportException $e) {
+            // An expected failure with a message written for the user: the
+            // file is unusable, another import is running, or the tables
+            // don't exist yet. Nothing was written (the import is all or nothing).
             $this->error($e->getMessage());
 
             return ExitCode::FAILURE;
@@ -100,14 +98,14 @@ final class ImportCommand extends SyncCommand
      * as one big array and passed to json_encode at the end. A 200,000-row
      * array would use a lot of memory; streaming uses almost none.
      */
-    private function previewAsJson(Importer $importer, string $file): void
+    private function printJson(Importer $importer, string $file, bool $dryRun): void
     {
         // Nothing reaches stdout until the file has been opened and checked,
         // because the Importer opens it before calling onRow. So a bad file
         // never leaves half a JSON document behind.
         $first = true;
 
-        $importer->preview($file, function (RowResult $row) use (&$first): void {
+        $this->runImport($importer, $file, $dryRun, function (RowResult $row) use (&$first): void {
             // "use (&$first)" lets the closure change the outer $first variable.
             // write() (unlike writeln) adds no newline, so the output is
             // compact JSON with no whitespace, exactly as in the brief.
@@ -126,11 +124,17 @@ final class ImportCommand extends SyncCommand
      *       1  create     ok                     new person and enrolment
      *       5  skip       invalid_email          email: 'john@...' is not a valid email address
      */
-    private function previewAsText(Importer $importer, string $file): void
+    private function printText(Importer $importer, string $file, bool $dryRun): void
     {
-        $this->line(sprintf('%6s  %-9s  %-21s  %s', 'line', 'action', 'reason', 'details'));
+        // The column headings are printed with the first row, not before the
+        // import starts, so a failed import leaves stdout empty.
+        $first = true;
 
-        $report = $importer->preview($file, function (RowResult $row): void {
+        $report = $this->runImport($importer, $file, $dryRun, function (RowResult $row) use (&$first): void {
+            if ($first) {
+                $this->line(sprintf('%6s  %-9s  %-21s  %s', 'line', 'action', 'reason', 'details'));
+                $first = false;
+            }
             $this->line(sprintf(
                 '%6d  %-9s  %-21s  %s',
                 $row->line,
@@ -143,7 +147,25 @@ final class ImportCommand extends SyncCommand
         $this->printSummary($report);
     }
 
-    /** "Dry run: 36 rows — 32 create, 0 update, 0 unchanged, 2 skip, 2 conflict. Nothing was written." */
+    /**
+     * Preview or apply, depending on --dry-run. Either way the rows arrive
+     * through $onRow in line order. For a real import they arrive only after
+     * the data has been committed, so the output never claims a write that
+     * didn't happen.
+     *
+     * @param  callable(RowResult): void  $onRow
+     */
+    private function runImport(Importer $importer, string $file, bool $dryRun, callable $onRow): ImportReport
+    {
+        return $dryRun
+            ? $importer->preview($file, $onRow)
+            : $importer->apply($file, $onRow);
+    }
+
+    /**
+     * "Dry run: 36 rows — 32 create, 0 update, 0 unchanged, 2 skip, 2 conflict. Nothing was written."
+     * "Import: 36 rows — 32 create, ... . 32 enrolments written."
+     */
     private function printSummary(ImportReport $report): void
     {
         // array_map over the enum cases builds "32 create", "0 update", ...
@@ -154,11 +176,13 @@ final class ImportCommand extends SyncCommand
 
         $this->newLine();
         $this->line(sprintf(
-            '%s: %d rows — %s.%s',
+            '%s: %d rows — %s. %s',
             $report->dryRun ? 'Dry run' : 'Import',
             $report->total(),
             implode(', ', $parts),
-            $report->dryRun ? ' Nothing was written.' : '',
+            $report->dryRun
+                ? 'Nothing was written.'
+                : sprintf('%d enrolments written.', $report->count(Action::Create) + $report->count(Action::Update)),
         ));
     }
 
