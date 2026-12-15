@@ -18,6 +18,14 @@ services:
       # Our own variable, read by the init script below, which creates a
       # separate database for the test suite.
       TEST_DB_DATABASE: ${TEST_DB_DATABASE:-app_test}
+    ports:
+      # Publish Postgres so desktop tools (DBeaver, pgAdmin, TablePlus...)
+      # can connect at localhost:5433. The app itself doesn't need this:
+      # containers reach the database as "db" on Compose's own network.
+      # "127.0.0.1:" accepts connections from this computer only, not from
+      # others on the network. 5433 rather than 5432 avoids clashing with a
+      # Postgres already running on your machine; change it with DB_PORT.
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
     volumes:
       # A named volume keeps the database files when the container is
       # recreated. Postgres 16 stores its data in /var/lib/postgresql/data.
