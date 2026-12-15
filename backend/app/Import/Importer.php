@@ -8,6 +8,7 @@ use App\Import\Csv\CsvReader;
 use App\Import\Staging\StagingTable;
 use App\Import\Validation\RowValidator;
 use Illuminate\Database\Connection;
+use Illuminate\Database\QueryException;
 use Throwable;
 
 /**
@@ -17,19 +18,40 @@ use Throwable;
  * The pipeline, as in the brief ("Upload -> Parse -> Validate -> Diff
  * preview -> Apply"):
  *
- *   CsvReader ──► RowValidator ──► StagingTable ──► classify ──► results
- *   (parse)       (validate)       (temp table)     (diff)       (onRow callback)
+ *   CsvReader ──► RowValidator ──► StagingTable ──► classify ──► apply? ──► results
+ *   (parse)       (validate)       (temp table)     (diff)       (write)    (onRow callback)
  *
- * Everything happens inside ONE database transaction. For a dry run the
- * transaction is rolled back at the end, so the database is exactly as it
- * was, guaranteed by PostgreSQL itself rather than by our care. (Applying
- * the import comes in step 5.)
+ * preview() and apply() share the same steps. The only differences:
+ *
+ *   preview()  never takes the lock, and ROLLS BACK at the end, so the
+ *              database is exactly as before (PostgreSQL guarantees it).
+ *   apply()    takes the import lock before comparing with the database,
+ *              writes, COMMITS, then reports. A failure at any point rolls
+ *              back everything: an import is all or nothing.
  */
 final class Importer
 {
+    /**
+     * Key of the PostgreSQL "advisory lock" that lets only one import write
+     * at a time. An advisory lock is a named lock with no table attached:
+     * the database only promises that two connections can't hold the same
+     * key at once. The number itself is arbitrary; it just has to be the
+     * same in every process.
+     */
+    private const int LOCK_KEY = 4_215_001;
+
+    /** SQLSTATE PostgreSQL reports when lock_timeout expires ("lock not available"). */
+    private const string SQLSTATE_LOCK_TIMEOUT = '55P03';
+
+    /**
+     * @param  string  $timezone  Institution time zone, for messages (config import.timezone).
+     * @param  int  $lockWaitSeconds  How long apply() waits for another import (config import.lock_wait_seconds).
+     */
     public function __construct(
         private readonly Connection $db,
         private readonly RowValidator $validator = new RowValidator,
+        private readonly string $timezone = 'Pacific/Auckland',
+        private readonly int $lockWaitSeconds = 30,
     ) {}
 
     /**
@@ -47,31 +69,124 @@ final class Importer
      */
     public function preview(string $path, callable $onRow): ImportReport
     {
+        return $this->run($path, write: false, onRow: $onRow);
+    }
+
+    /**
+     * Classify every row and write the creates and updates.
+     *
+     * @param  callable(RowResult): void  $onRow  Called per row AFTER the
+     *                                            data is committed, so it
+     *                                            only ever reports what
+     *                                            really happened.
+     *
+     * @throws ImportFileException If the file can't be read at all.
+     * @throws ImportBusyException If another import kept the lock too long.
+     * @throws ImportException If the tables don't exist yet.
+     */
+    public function apply(string $path, callable $onRow): ImportReport
+    {
+        return $this->run($path, write: true, onRow: $onRow);
+    }
+
+    /**
+     * The shared pipeline.
+     *
+     * @param  callable(RowResult): void  $onRow
+     */
+    private function run(string $path, bool $write, callable $onRow): ImportReport
+    {
         // Open the file BEFORE starting a transaction: a missing file or bad
         // header is reported without touching the database at all.
         $reader = CsvReader::open($path);
+        $staging = new StagingTable($this->db, $this->timezone);
 
         $this->db->beginTransaction();
 
         try {
-            $staging = new StagingTable($this->db);
             $staging->create();
 
-            // Parse + validate, one row at a time, straight into the temp table.
+            // Parse + validate, one row at a time, straight into the temp
+            // table. This is the slow part for a big file, and it needs no
+            // lock, since it only reads the file.
             foreach ($reader->records() as $record) {
                 $staging->add($this->validator->validate($record));
             }
+            $staging->flush();
 
-            $staging->classify($this->schemaExists());
-            $staging->eachResult($onRow);
+            $schemaExists = $this->schemaExists();
 
-            return ImportReport::fromCounts(dryRun: true, found: $staging->counts());
-        } finally {
-            // "finally" runs whether the code above returned normally or
-            // threw, so the transaction is always rolled back: the temp
-            // table disappears and nothing is ever written.
+            if ($write) {
+                if (! $schemaExists) {
+                    throw ImportException::schemaMissing();
+                }
+                // Lock BEFORE comparing with the database: from here until
+                // COMMIT no other import can write, so what classify() sees
+                // is exactly what apply() overwrites.
+                $this->acquireImportLock();
+            }
+
+            $staging->classify($schemaExists);
+
+            if (! $write) {
+                // Preview: report from inside the transaction, then roll back.
+                $staging->eachResult($onRow);
+                $report = ImportReport::fromCounts(dryRun: true, found: $staging->counts());
+                $this->rollBackQuietly();
+
+                return $report;
+            }
+
+            $staging->apply();
+            $this->db->commit(); // The data is saved, and the lock is released.
+        } catch (Throwable $e) {
+            // Anything went wrong (bad SQL, lost connection, lock timeout):
+            // undo the whole import, then let the caller report the error.
             $this->rollBackQuietly();
+            throw $e;
         }
+
+        // Report what was written. The temp table outlived COMMIT, so it can
+        // be read in a short read-only transaction (needed for the cursor).
+        try {
+            return $this->db->transaction(function () use ($staging, $onRow): ImportReport {
+                $staging->eachResult($onRow);
+
+                return ImportReport::fromCounts(dryRun: false, found: $staging->counts());
+            });
+        } finally {
+            $this->dropQuietly($staging);
+        }
+    }
+
+    /**
+     * Wait for the import lock, for at most $lockWaitSeconds.
+     *
+     * pg_advisory_xact_lock waits until the lock is free and holds it until
+     * this transaction ends (COMMIT or ROLLBACK), so it's never left behind,
+     * even if PHP crashes. lock_timeout limits the wait: PostgreSQL then
+     * cancels the statement with SQLSTATE 55P03.
+     *
+     * @throws ImportBusyException If the wait times out.
+     */
+    private function acquireImportLock(): void
+    {
+        // set_config(name, value, true) is SET LOCAL: it only lasts for this
+        // transaction. A timeout of 0 means "wait forever", which we never want.
+        $milliseconds = max(1, $this->lockWaitSeconds) * 1000;
+        $this->db->select("SELECT set_config('lock_timeout', ?, true)", [$milliseconds.'ms']);
+
+        try {
+            $this->db->select('SELECT pg_advisory_xact_lock(?)', [self::LOCK_KEY]);
+        } catch (QueryException $e) {
+            if ($e->getCode() === self::SQLSTATE_LOCK_TIMEOUT) {
+                throw ImportBusyException::afterWaiting($this->lockWaitSeconds);
+            }
+            throw $e;
+        }
+
+        // Back to the normal setting for the rest of the transaction.
+        $this->db->statement('RESET lock_timeout');
     }
 
     /**
@@ -80,7 +195,7 @@ final class Importer
      *
      * Reviewers may try a dry run on a brand-new database. Rather than fail
      * with "relation does not exist", the preview then treats the database
-     * as empty, which is the truth.
+     * as empty, which is the truth. A real import refuses instead.
      */
     private function schemaExists(): bool
     {
@@ -100,6 +215,16 @@ final class Importer
         } catch (Throwable) {
             // The connection is gone; the database discards the transaction
             // on its own when a connection closes.
+        }
+    }
+
+    /** Drop the temp table without hiding an earlier error (same reasoning as above). */
+    private function dropQuietly(StagingTable $staging): void
+    {
+        try {
+            $staging->drop();
+        } catch (Throwable) {
+            // A temp table is dropped anyway when the connection closes.
         }
     }
 }

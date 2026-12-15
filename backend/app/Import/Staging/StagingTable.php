@@ -27,8 +27,10 @@ use Illuminate\Database\Connection;
  *
  * "TEMPORARY" means the table belongs to this database connection only:
  * other connections (another import running at the same time) can't see
- * it, and it disappears when the transaction ends (ON COMMIT DROP) or is
- * rolled back. A dry run never leaves anything behind.
+ * it, and PostgreSQL drops it when the connection closes at the latest.
+ * A dry run rolls back the transaction that created it, which removes it
+ * at once. A real import keeps it past COMMIT, so the results can be read
+ * after the data is safely written, then drops it with drop().
  *
  * Classification happens in stages, each one an UPDATE that sets the
  * "action" column of the rows it decides on. Each stage only looks at rows
@@ -38,6 +40,9 @@ use Illuminate\Database\Connection;
  *   3. later duplicates of the same email + course + role ("skip")
  *   4. the remaining row of each email + course, compared with the
  *      database ("create", "update", "unchanged", or "skip" if stale)
+ *
+ * apply() then writes exactly what the classification decided: it reads
+ * the action column, so a real import does precisely what its preview said.
  */
 final class StagingTable
 {
@@ -95,8 +100,18 @@ final class StagingTable
             raw JSONB NOT NULL,
             action TEXT,
             reason TEXT,
-            message TEXT NOT NULL DEFAULT \'\'
-        ) ON COMMIT DROP');
+            message TEXT NOT NULL DEFAULT \'\',
+            -- Set in stage 4: true for the one row per email that decides the
+            -- person\'s name (their newest row). apply() reads it, so names are
+            -- written exactly as the preview reported.
+            sets_name BOOLEAN NOT NULL DEFAULT false
+        )');
+    }
+
+    /** Remove the table (after a real import has read its results). */
+    public function drop(): void
+    {
+        $this->db->statement('DROP TABLE IF EXISTS pg_temp.'.self::TABLE);
     }
 
     /**
@@ -247,7 +262,8 @@ final class StagingTable
      *
      * NAMES belong to the person, not the enrolment, and one person can
      * have several rows (one per course). The row with the newest
-     * source_updated_at for that email "owns" the name (sets_name). Its
+     * source_updated_at for that email "owns" the name (owns_name, saved in
+     * the sets_name column for apply()). Its
      * names are applied only if they're not older than the stored ones.
      */
     private function compareWithStoredData(bool $compareWithDatabase): void
@@ -263,7 +279,7 @@ final class StagingTable
 
         // "names_apply": this row owns the person's name and isn't older
         // than the stored name.
-        $namesApply = 'w.sets_name AND (p.source_updated_at IS NULL OR w.source_updated_at >= p.source_updated_at)';
+        $namesApply = 'w.owns_name AND (p.source_updated_at IS NULL OR w.source_updated_at >= p.source_updated_at)';
 
         // One "<field> old -> new" entry per changed value. concat_ws joins
         // the non-NULL entries with "; ". A CASE without ELSE gives NULL, so
@@ -293,7 +309,8 @@ final class StagingTable
         //   the missing side's columns are then NULL.
         $this->db->statement('
             UPDATE '.self::TABLE." AS r
-            SET action = CASE
+            SET sets_name = d.owns_name,
+                action = CASE
                     WHEN d.enrolment_exists IS FALSE THEN ?
                     WHEN d.stored_is_newer THEN ?
                     WHEN d.enrolment_changes <> '' OR d.name_changes <> '' THEN ?
@@ -310,6 +327,7 @@ final class StagingTable
             FROM (
                 SELECT
                     w.line,
+                    w.owns_name,
                     p.id IS NOT NULL AS person_exists,
                     e.person_id IS NOT NULL AS enrolment_exists,
                     COALESCE(w.source_updated_at < e.source_updated_at, false) AS stored_is_newer,
@@ -319,7 +337,7 @@ final class StagingTable
                     {$nameChanges} AS name_changes
                 FROM (
                     SELECT s.*,
-                           row_number() OVER (PARTITION BY s.email ORDER BY s.source_updated_at DESC, s.line) = 1 AS sets_name
+                           row_number() OVER (PARTITION BY s.email ORDER BY s.source_updated_at DESC, s.line) = 1 AS owns_name
                     FROM ".self::TABLE." AS s
                     WHERE s.action IS NULL
                 ) AS w
@@ -335,6 +353,69 @@ final class StagingTable
             Reason::StaleSource->value,
             Reason::Ok->value,
         ]);
+    }
+
+    /**
+     * Write the classified rows to the real tables: every "create" and
+     * "update" row, and nothing else.
+     *
+     * Must run in the same transaction as classify(), while holding the
+     * import lock (see Importer::apply), so the database can't change
+     * between deciding and writing.
+     *
+     * Both statements are "upserts": INSERT ... ON CONFLICT DO UPDATE inserts
+     * a new row, or updates the existing one if the unique key is already
+     * taken. Their WHERE clauses are a second safety net for "never
+     * overwrite stored data with older data": even if a stored row were
+     * somehow newer than the classification saw, it wouldn't be overwritten.
+     *
+     * Running the same file twice changes nothing the second time: every
+     * row is then "unchanged" (or skipped), so it isn't selected here, and
+     * no updated_at timestamp moves.
+     */
+    public function apply(): void
+    {
+        $writes = "('".Action::Create->value."', '".Action::Update->value."')";
+
+        // 1. People. For each email, only the row that owns the name
+        //    (sets_name) is used. That's exactly one row per email, which
+        //    matters: one upsert statement may not touch the same row twice.
+        //    A new person is inserted; an existing person's names change
+        //    only if they differ AND the row isn't older than the stored names.
+        //    EXCLUDED means "the row we tried to insert".
+        $this->db->statement('
+            INSERT INTO people (email, first_name, last_name, source_updated_at)
+            SELECT email, first_name, last_name, source_updated_at
+            FROM '.self::TABLE.'
+            WHERE sets_name AND action IN '.$writes.'
+            ON CONFLICT (email) DO UPDATE
+            SET first_name = EXCLUDED.first_name,
+                last_name = EXCLUDED.last_name,
+                source_updated_at = EXCLUDED.source_updated_at,
+                updated_at = now()
+            WHERE people.source_updated_at <= EXCLUDED.source_updated_at
+              AND (people.first_name, people.last_name) IS DISTINCT FROM (EXCLUDED.first_name, EXCLUDED.last_name)
+        ');
+
+        // 2. Enrolments. Stage 3 left exactly one row per email + course, so
+        //    again no row is touched twice. The JOIN looks up each row's
+        //    person id. Every person exists by now (created in step 1 or
+        //    already stored).
+        $this->db->statement('
+            INSERT INTO enrolments (person_id, course_code, role, status, starts_at, ends_at, source_updated_at)
+            SELECT p.id, s.course_code, s.role, s.status, s.starts_at, s.ends_at, s.source_updated_at
+            FROM '.self::TABLE.' AS s
+            JOIN people AS p ON p.email = s.email
+            WHERE s.action IN '.$writes.'
+            ON CONFLICT (person_id, course_code) DO UPDATE
+            SET role = EXCLUDED.role,
+                status = EXCLUDED.status,
+                starts_at = EXCLUDED.starts_at,
+                ends_at = EXCLUDED.ends_at,
+                source_updated_at = EXCLUDED.source_updated_at,
+                updated_at = now()
+            WHERE enrolments.source_updated_at <= EXCLUDED.source_updated_at
+        ');
     }
 
     /**
