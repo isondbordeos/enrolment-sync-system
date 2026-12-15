@@ -23,6 +23,7 @@ declare(strict_types=1);
 
 use App\Console\Commands\CreateSchemaCommand;
 use App\Console\Commands\ImportCommand;
+use App\Console\Commands\McpCommand;
 use Illuminate\Contracts\Console\Kernel;
 use Symfony\Component\Console\Application as ConsoleApplication;
 
@@ -45,7 +46,7 @@ $app->make(Kernel::class)->bootstrap();
 // show in `php bin/sync --version` and in the help output.
 $console = new ConsoleApplication('sync', '0.1.0');
 
-foreach ([ImportCommand::class, CreateSchemaCommand::class] as $class) {
+foreach ([ImportCommand::class, CreateSchemaCommand::class, McpCommand::class] as $class) {
     // Create the command through Laravel's container, so any constructor
     // dependencies (services, config) are injected automatically.
     $command = $app->make($class);

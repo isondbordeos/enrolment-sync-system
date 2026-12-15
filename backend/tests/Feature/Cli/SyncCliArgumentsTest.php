@@ -76,6 +76,7 @@ final class SyncCliArgumentsTest extends TestCase
         $this->assertSame(0, $process->getExitCode());
         $this->assertStringContainsString('import', $process->getOutput());
         $this->assertStringContainsString('create-schema', $process->getOutput());
+        $this->assertStringContainsString('mcp', $process->getOutput());
         // Artisan commands such as "migrate" must not leak into bin/sync.
         $this->assertStringNotContainsString('migrate', $process->getOutput());
     }
