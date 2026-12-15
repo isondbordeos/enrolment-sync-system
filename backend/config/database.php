@@ -97,6 +97,11 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            // Every connection runs "SET TIME ZONE 'UTC'" when it opens, so
+            // TIMESTAMPTZ values are always read and written as UTC. The
+            // brief requires UTC storage, so this isn't configurable: a
+            // server or user default (e.g. Pacific/Auckland) can't change it.
+            'timezone' => 'UTC',
         ],
 
         'sqlsrv' => [
