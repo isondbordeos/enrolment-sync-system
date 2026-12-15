@@ -1,0 +1,36 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Enrolment Sync command-line entry point.
+ *
+ *   php bin/sync import --file <csv> [--dry-run] [--format=json|text]
+ *   php bin/sync create-schema
+ *
+ * Boots the Laravel application (configuration, database, container) but
+ * exposes only this tool's commands, not the whole of artisan.
+ */
+
+use App\Console\Commands\CreateSchemaCommand;
+use App\Console\Commands\ImportCommand;
+use Illuminate\Contracts\Console\Kernel;
+use Symfony\Component\Console\Application as ConsoleApplication;
+
+define('LARAVEL_START', microtime(true));
+
+require __DIR__.'/../vendor/autoload.php';
+
+$app = require __DIR__.'/../bootstrap/app.php';
+$app->make(Kernel::class)->bootstrap();
+
+$console = new ConsoleApplication('sync', '0.1.0');
+
+foreach ([ImportCommand::class, CreateSchemaCommand::class] as $class) {
+    $command = $app->make($class);
+    $command->setLaravel($app);
+    $console->addCommand($command);
+}
+
+exit($console->run());
