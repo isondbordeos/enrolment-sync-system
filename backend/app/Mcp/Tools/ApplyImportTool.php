@@ -37,7 +37,8 @@ final class ApplyImportTool implements Tool
     {
         return 'Apply an enrolment CSV import that was previewed with preview_import. Requires the token '
             .'preview_import returned for this exact, unchanged file. Only call this after the user has '
-            .'seen the preview and agreed. Creates and updates enrolments; never deletes.';
+            .'seen the preview and agreed. Creates and updates enrolments, and deletes stored enrolments '
+            .'the file leaves out (as the preview listed).';
     }
 
     public function inputSchema(): array
@@ -55,10 +56,10 @@ final class ApplyImportTool implements Tool
 
     public function annotations(): array
     {
-        // It writes (not read-only), but only adds and updates, never deletes
-        // (not destructive), and applying the same file again changes nothing
-        // (idempotent).
-        return ['title' => 'Apply enrolment import', 'readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false];
+        // It writes (not read-only) and can delete enrolments the file
+        // leaves out (destructive, so clients should ask before calling).
+        // Applying the same file again changes nothing (idempotent).
+        return ['title' => 'Apply enrolment import', 'readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => true, 'openWorldHint' => false];
     }
 
     public function call(array $arguments): ToolResult
@@ -75,14 +76,21 @@ final class ApplyImportTool implements Tool
 
         $counts = $applied->result_counts ?? [];
         $written = ($counts['create'] ?? 0) + ($counts['update'] ?? 0);
+        $deletions = $applied->result_deletions ?? ['delete' => 0, 'kept' => 0, 'people' => 0];
 
-        $lines = [sprintf('Applied %s: %d enrolments written.', $applied->original_filename, $written), ''];
+        $lines = [sprintf(
+            'Applied %s: %d enrolments written, %d deleted%s.',
+            $applied->original_filename,
+            $written,
+            $deletions['delete'],
+            $deletions['people'] > 0 ? " ({$deletions['people']} people removed)" : '',
+        ), ''];
         foreach (Action::cases() as $action) {
             $lines[] = sprintf('  %-10s %d', $action->value, $counts[$action->value] ?? 0);
         }
         // != (not !==): equal if they have the same keys and values in any
         // order. JSONB columns don't keep key order, so order can differ.
-        if ($counts != $applied->preview_counts) {
+        if ($counts != $applied->preview_counts || $deletions != $applied->preview_deletions) {
             $lines[] = '';
             $lines[] = 'The result differs from the preview: the database changed between preview and apply. The figures above are what actually happened.';
         }
@@ -92,6 +100,7 @@ final class ApplyImportTool implements Tool
             'counts' => $counts,
             'preview_counts' => $applied->preview_counts,
             'written' => $written,
+            'deletions' => $deletions,
         ]);
     }
 }

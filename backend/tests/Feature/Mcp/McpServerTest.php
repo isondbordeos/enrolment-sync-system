@@ -124,6 +124,25 @@ final class McpServerTest extends TestCase
     }
 
     #[Test]
+    public function preview_warns_about_deletions_and_apply_reports_them(): void
+    {
+        $sample = $this->sampleFile();
+        $this->callTool('apply_import', ['file' => $sample, 'token' => $this->previewToken($sample)]);
+
+        // A newer export with only the first data row (re-dated): 31 left out.
+        $lines = file($sample);
+        $smaller = $this->tempFile($lines[0].str_replace('2026-02-11T08:00:00', '2026-06-01T08:00:00', $lines[1]));
+        $preview = $this->callTool('preview_import', ['file' => $smaller]);
+
+        $this->assertStringContainsString('Stored enrolments NOT in this file: 31 would be DELETED', $preview['content'][0]['text']);
+        $this->assertSame(31, $preview['structuredContent']['deletions']['delete']);
+
+        $applied = $this->callTool('apply_import', ['file' => $smaller, 'token' => $preview['structuredContent']['token']]);
+        $this->assertStringStartsWith('Applied ', $applied['content'][0]['text']);
+        $this->assertStringContainsString('1 enrolments written, 31 deleted', $applied['content'][0]['text']);
+    }
+
+    #[Test]
     public function preview_of_a_missing_file_is_a_tool_error(): void
     {
         $result = $this->callTool('preview_import', ['file' => '/nowhere/enrolments.csv']);

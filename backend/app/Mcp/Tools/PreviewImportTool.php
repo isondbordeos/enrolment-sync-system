@@ -39,7 +39,8 @@ final class PreviewImportTool implements Tool
     public function description(): string
     {
         return 'Preview an enrolment CSV import without changing anything. Classifies every row as '
-            .'create, update, unchanged, skip or conflict with a reason, and lists rows with problems. '
+            .'create, update, unchanged, skip or conflict with a reason, lists rows with problems, and lists '
+            .'stored enrolments the file leaves out, which applying would DELETE. '
             .'Returns a token: apply_import needs it to apply this exact file. Show the preview to the '
             .'user and get their confirmation before applying.';
     }
@@ -94,6 +95,25 @@ final class PreviewImportTool implements Tool
             }
         }
 
+        // Stored enrolments the file leaves out. Deleting is the part most
+        // worth a human's attention, so it gets its own clearly worded section.
+        $deletionCounts = $import->preview_deletions;
+        $deletionPage = $this->imports->deletions($import, 1, self::PROBLEM_ROWS);
+        $deletions = $deletionPage->items();
+        if ($deletionPage->total() > 0) {
+            $lines[] = '';
+            $lines[] = sprintf(
+                'Stored enrolments NOT in this file: %d would be DELETED%s, %d kept because the stored version is newer%s:',
+                $deletionCounts['delete'],
+                $deletionCounts['people'] > 0 ? " (and {$deletionCounts['people']} people with nothing left)" : '',
+                $deletionCounts['kept'],
+                $deletionPage->total() > count($deletions) ? ', first '.count($deletions).' shown' : '',
+            );
+            foreach ($deletions as $d) {
+                $lines[] = sprintf('  %s %s %s (%s): %s', $d['deleted'] ? 'delete' : 'keep', $d['email'], $d['course_code'], $d['role'], $d['message']);
+            }
+        }
+
         if ($webUrl !== null) {
             $lines[] = '';
             $lines[] = "Full preview in the web UI: {$webUrl}";
@@ -114,6 +134,8 @@ final class PreviewImportTool implements Tool
             'counts' => $counts,
             'problems_total' => $page->total(),
             'problems' => $problems,
+            'deletions' => $deletionCounts,
+            'deletions_list' => $deletions,
             'web_url' => $webUrl,
             'token' => $token,
             'token_expires_at' => $expiresAt->utc()->toIso8601String(),
