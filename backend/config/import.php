@@ -25,4 +25,17 @@ return [
      */
     'lock_wait_seconds' => (int) env('SYNC_LOCK_WAIT_SECONDS', 30),
 
+    /*
+     * MCP server: how long a token from preview_import stays valid for
+     * apply_import. After that the preview may be out of date, so the
+     * agent (or person) must preview again.
+     */
+    'preview_token_ttl_minutes' => (int) env('SYNC_PREVIEW_TOKEN_TTL_MINUTES', 60),
+
+    /*
+     * Address of the web UI, used to link from an MCP preview to the full
+     * list of rows in the browser. Leave empty to omit the link.
+     */
+    'frontend_url' => env('FRONTEND_URL'),
+
 ];
