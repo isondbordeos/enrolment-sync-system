@@ -17,12 +17,18 @@ final readonly class RowResult
      * @param  int  $line  1-based data row number (header not counted).
      * @param  string  $message  e.g. "changes: status active -> suspended",
      *                           or "" when there's nothing more to say.
+     * @param  array<string, string>  $raw  The row's original values, column
+     *                                      => value. Used by the web UI and
+     *                                      rejects.csv. Defaults to empty so
+     *                                      callers that don't need it can
+     *                                      leave it out.
      */
     public function __construct(
         public int $line,
         public Action $action,
         public Reason $reason,
         public string $message,
+        public array $raw = [],
     ) {}
 
     /**

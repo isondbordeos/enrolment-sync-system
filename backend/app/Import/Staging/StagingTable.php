@@ -431,7 +431,7 @@ final class StagingTable
     public function eachResult(callable $onRow): void
     {
         $this->db->statement('DECLARE sync_results NO SCROLL CURSOR FOR
-            SELECT line, action, reason, message FROM '.self::TABLE.' ORDER BY line');
+            SELECT line, action, reason, message, raw FROM '.self::TABLE.' ORDER BY line');
 
         do {
             $rows = $this->db->select('FETCH FORWARD '.self::FETCH_SIZE.' FROM sync_results');
@@ -441,6 +441,8 @@ final class StagingTable
                     action: Action::from($row->action),
                     reason: Reason::from($row->reason),
                     message: $row->message,
+                    // raw comes back as JSON text; "true" decodes to an array.
+                    raw: json_decode($row->raw, true, flags: JSON_THROW_ON_ERROR),
                 ));
             }
         } while (count($rows) === self::FETCH_SIZE);

@@ -131,7 +131,7 @@ final class Importer
             if (! $write) {
                 // Preview: report from inside the transaction, then roll back.
                 $staging->eachResult($onRow);
-                $report = ImportReport::fromCounts(dryRun: true, found: $staging->counts());
+                $report = ImportReport::fromCounts(dryRun: true, found: $staging->counts(), columns: $reader->columns());
                 $this->rollBackQuietly();
 
                 return $report;
@@ -149,10 +149,10 @@ final class Importer
         // Report what was written. The temp table outlived COMMIT, so it can
         // be read in a short read-only transaction (needed for the cursor).
         try {
-            return $this->db->transaction(function () use ($staging, $onRow): ImportReport {
+            return $this->db->transaction(function () use ($staging, $onRow, $reader): ImportReport {
                 $staging->eachResult($onRow);
 
-                return ImportReport::fromCounts(dryRun: false, found: $staging->counts());
+                return ImportReport::fromCounts(dryRun: false, found: $staging->counts(), columns: $reader->columns());
             });
         } finally {
             $this->dropQuietly($staging);

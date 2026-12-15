@@ -14,10 +14,12 @@ final readonly class ImportReport
      * @param  bool  $dryRun  True if nothing was written (a preview).
      * @param  array<string, int>  $counts  Action value => number of rows,
      *                                      with every action present (0 if none).
+     * @param  list<string>  $columns  The file's header columns, in file order.
      */
     public function __construct(
         public bool $dryRun,
         public array $counts,
+        public array $columns = [],
     ) {}
 
     /**
@@ -25,15 +27,16 @@ final readonly class ImportReport
      * didn't occur, so callers never have to check whether a key exists.
      *
      * @param  array<string, int>  $found  Action value => count, only for actions that occurred.
+     * @param  list<string>  $columns  The file's header columns.
      */
-    public static function fromCounts(bool $dryRun, array $found): self
+    public static function fromCounts(bool $dryRun, array $found, array $columns = []): self
     {
         $counts = [];
         foreach (Action::cases() as $action) {
             $counts[$action->value] = $found[$action->value] ?? 0;
         }
 
-        return new self($dryRun, $counts);
+        return new self($dryRun, $counts, $columns);
     }
 
     /** Total number of data rows classified. */

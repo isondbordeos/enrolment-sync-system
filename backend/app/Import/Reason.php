@@ -51,6 +51,16 @@ enum Reason: string
     case DuplicateInFile = 'duplicate_in_file';
 
     /**
+     * Did the row fail validation on its own (bad email, missing value, bad
+     * date, ends before start)? Those rows, plus conflicts, are the ones a
+     * user has to fix, so they're what rejects.csv contains.
+     */
+    public function isValidationFailure(): bool
+    {
+        return $this->validationPriority() < 99;
+    }
+
+    /**
      * Which validation failure to report when a row has several problems.
      * Lower number = reported first. The row's other problems still appear
      * in its messages; this only picks the single reason code.
