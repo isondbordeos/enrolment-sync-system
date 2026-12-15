@@ -1,2 +1,5 @@
+# Local settings, which may contain passwords. .env.example is the template.
 .env
+
+# Extra files Windows adds next to downloaded files ("Mark of the Web").
 *:Zone.Identifier

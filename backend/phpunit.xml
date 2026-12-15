@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!--
+    PHPUnit configuration: which tests to run and the environment they run in.
+    bootstrap: runs before the tests; it picks the separate test database.
+-->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="tests/bootstrap.php"
@@ -17,12 +21,16 @@
             <directory>app</directory>
         </include>
     </source>
+    <!-- Environment variables set for every test run. -->
     <php>
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
+        <!-- Test on PostgreSQL, the same engine as production, because the
+             import relies on Postgres-specific SQL. The database name comes
+             from tests/bootstrap.php. -->
         <env name="DB_CONNECTION" value="pgsql"/>
         <env name="DB_URL" value=""/>
         <env name="MAIL_MAILER" value="array"/>

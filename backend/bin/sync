@@ -1,6 +1,11 @@
 #!/usr/bin/env php
 <?php
 
+// The line above (the "shebang") lets you run this file directly as
+// ./bin/sync on Linux/macOS. `php bin/sync` works too.
+
+// Make PHP enforce type declarations strictly: passing "5" where an int is
+// expected is an error instead of a silent conversion.
 declare(strict_types=1);
 
 /*
@@ -9,8 +14,11 @@ declare(strict_types=1);
  *   php bin/sync import --file <csv> [--dry-run] [--format=json|text]
  *   php bin/sync create-schema
  *
- * Boots the Laravel application (configuration, database, container) but
- * exposes only this tool's commands, not the whole of artisan.
+ * Laravel already has a CLI, artisan, but the brief asks for `bin/sync` with
+ * exactly these commands. This script boots Laravel (configuration,
+ * database, service container) like artisan does, but registers only our
+ * two commands. Artisan's own commands (migrate, tinker, ...) aren't
+ * reachable from here.
  */
 
 use App\Console\Commands\CreateSchemaCommand;
@@ -18,19 +26,37 @@ use App\Console\Commands\ImportCommand;
 use Illuminate\Contracts\Console\Kernel;
 use Symfony\Component\Console\Application as ConsoleApplication;
 
+// Laravel uses this constant to measure how long a request or command took.
 define('LARAVEL_START', microtime(true));
 
+// Composer's autoloader: finds and loads PHP classes on first use, so we
+// never need require statements for individual class files.
 require __DIR__.'/../vendor/autoload.php';
 
+// Build the Laravel application (the same file artisan and public/index.php use)...
 $app = require __DIR__.'/../bootstrap/app.php';
+
+// ...and bootstrap it: load .env and config, register service providers,
+// set up error handling. After this the database and container are ready.
 $app->make(Kernel::class)->bootstrap();
 
+// A plain Symfony console application. Laravel's commands are built on
+// Symfony Console, so they plug straight into it. The name and version
+// show in `php bin/sync --version` and in the help output.
 $console = new ConsoleApplication('sync', '0.1.0');
 
 foreach ([ImportCommand::class, CreateSchemaCommand::class] as $class) {
+    // Create the command through Laravel's container, so any constructor
+    // dependencies (services, config) are injected automatically.
     $command = $app->make($class);
+
+    // Laravel commands need a reference to the application to work. Artisan
+    // sets it for us; here we have to do it ourselves.
     $command->setLaravel($app);
+
     $console->addCommand($command);
 }
 
+// Parse $argv, run the matching command and exit with its return code
+// (0 = success; see app/Console/Commands/ExitCode.php for the others).
 exit($console->run());
