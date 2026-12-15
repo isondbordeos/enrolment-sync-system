@@ -63,13 +63,18 @@ final class Importer
      *                                            one at a time (not returned
      *                                            as an array) so 200,000
      *                                            results never sit in memory.
-     * @return ImportReport Totals per action.
+     * @param  (callable(Deletion): void)|null  $onDeletion  Called for each
+     *                                                       stored enrolment the
+     *                                                       file no longer
+     *                                                       contains (what apply
+     *                                                       would delete or keep).
+     * @return ImportReport Totals per action, and of deletions.
      *
      * @throws ImportFileException If the file can't be read at all.
      */
-    public function preview(string $path, callable $onRow): ImportReport
+    public function preview(string $path, callable $onRow, ?callable $onDeletion = null): ImportReport
     {
-        return $this->run($path, write: false, onRow: $onRow);
+        return $this->run($path, write: false, onRow: $onRow, onDeletion: $onDeletion);
     }
 
     /**
@@ -79,22 +84,27 @@ final class Importer
      *                                            data is committed, so it
      *                                            only ever reports what
      *                                            really happened.
+     * @param  (callable(Deletion): void)|null  $onDeletion  Called, also after
+     *                                                       commit, for each stored
+     *                                                       enrolment the file no
+     *                                                       longer contains.
      *
      * @throws ImportFileException If the file can't be read at all.
      * @throws ImportBusyException If another import kept the lock too long.
      * @throws ImportException If the tables don't exist yet.
      */
-    public function apply(string $path, callable $onRow): ImportReport
+    public function apply(string $path, callable $onRow, ?callable $onDeletion = null): ImportReport
     {
-        return $this->run($path, write: true, onRow: $onRow);
+        return $this->run($path, write: true, onRow: $onRow, onDeletion: $onDeletion);
     }
 
     /**
      * The shared pipeline.
      *
      * @param  callable(RowResult): void  $onRow
+     * @param  (callable(Deletion): void)|null  $onDeletion
      */
-    private function run(string $path, bool $write, callable $onRow): ImportReport
+    private function run(string $path, bool $write, callable $onRow, ?callable $onDeletion): ImportReport
     {
         // Open the file BEFORE starting a transaction: a missing file or bad
         // header is reported without touching the database at all.
@@ -131,7 +141,10 @@ final class Importer
             if (! $write) {
                 // Preview: report from inside the transaction, then roll back.
                 $staging->eachResult($onRow);
-                $report = ImportReport::fromCounts(dryRun: true, found: $staging->counts(), columns: $reader->columns());
+                if ($onDeletion !== null) {
+                    $staging->eachDeletion($onDeletion);
+                }
+                $report = ImportReport::fromCounts(dryRun: true, found: $staging->counts(), columns: $reader->columns(), deletions: $staging->deletionCounts());
                 $this->rollBackQuietly();
 
                 return $report;
@@ -149,10 +162,13 @@ final class Importer
         // Report what was written. The temp table outlived COMMIT, so it can
         // be read in a short read-only transaction (needed for the cursor).
         try {
-            return $this->db->transaction(function () use ($staging, $onRow, $reader): ImportReport {
+            return $this->db->transaction(function () use ($staging, $onRow, $onDeletion, $reader): ImportReport {
                 $staging->eachResult($onRow);
+                if ($onDeletion !== null) {
+                    $staging->eachDeletion($onDeletion);
+                }
 
-                return ImportReport::fromCounts(dryRun: false, found: $staging->counts(), columns: $reader->columns());
+                return ImportReport::fromCounts(dryRun: false, found: $staging->counts(), columns: $reader->columns(), deletions: $staging->deletionCounts());
             });
         } finally {
             $this->dropQuietly($staging);

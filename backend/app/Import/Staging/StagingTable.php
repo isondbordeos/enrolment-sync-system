@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Import\Staging;
 
 use App\Import\Action;
+use App\Import\Deletion;
 use App\Import\Reason;
 use App\Import\RowResult;
+use App\Import\Validation\Normaliser;
 use App\Import\Validation\ValidatedRow;
 use Illuminate\Database\Connection;
 
@@ -40,6 +42,8 @@ use Illuminate\Database\Connection;
  *   3. later duplicates of the same email + course + role ("skip")
  *   4. the remaining row of each email + course, compared with the
  *      database ("create", "update", "unchanged", or "skip" if stale)
+ *   5. stored enrolments the file doesn't mention at all: deletions, kept
+ *      in a second temporary table, sync_deletions (they have no line)
  *
  * apply() then writes exactly what the classification decided: it reads
  * the action column, so a real import does precisely what its preview said.
@@ -49,9 +53,12 @@ final class StagingTable
     /** The temporary table's name. Temporary tables can't clash between connections. */
     public const string TABLE = 'sync_staging';
 
+    /** Stored enrolments the file no longer contains (stage 5). */
+    public const string DELETIONS = 'sync_deletions';
+
     /**
      * Rows sent to the database per INSERT. Bigger batches mean fewer round
-     * trips but more memory. 1,000 rows x 12 columns = 12,000 bound values,
+     * trips but more memory. 1,000 rows x 14 columns = 14,000 bound values,
      * well under PostgreSQL's limit of 65,535 per statement.
      */
     private const int BATCH_SIZE = 1000;
@@ -74,6 +81,7 @@ final class StagingTable
     public function __construct(
         private readonly Connection $db,
         private readonly string $timezone = 'Pacific/Auckland',
+        private readonly Normaliser $normaliser = new Normaliser,
     ) {}
 
     /** Create the empty temporary table. */
@@ -82,7 +90,7 @@ final class StagingTable
         // If an earlier import on this same connection left one behind
         // (possible in tests, where everything runs in one outer
         // transaction), start fresh.
-        $this->db->statement('DROP TABLE IF EXISTS pg_temp.'.self::TABLE);
+        $this->drop();
 
         // The typed columns are NULL for rows that failed validation.
         // raw keeps the original values for rejects.csv.
@@ -104,14 +112,39 @@ final class StagingTable
             -- Set in stage 4: true for the one row per email that decides the
             -- person\'s name (their newest row). apply() reads it, so names are
             -- written exactly as the preview reported.
-            sets_name BOOLEAN NOT NULL DEFAULT false
+            sets_name BOOLEAN NOT NULL DEFAULT false,
+            -- The email and course this row MENTIONS, normalised, filled in even
+            -- when the row is invalid (as far as the raw values allow). A stored
+            -- enrolment mentioned by any row is never deleted, so a typo in one
+            -- field means "fix the row", not "lose the enrolment".
+            ref_email TEXT,
+            ref_course TEXT
+        )');
+
+        // Stage 5 fills this: one row per stored enrolment the file doesn\'t
+        // mention. A copy of the stored values, to report what goes.
+        $this->db->statement('CREATE TEMPORARY TABLE '.self::DELETIONS.' (
+            enrolment_id BIGINT PRIMARY KEY,
+            person_id BIGINT NOT NULL,
+            email TEXT NOT NULL,
+            first_name TEXT NOT NULL,
+            last_name TEXT NOT NULL,
+            course_code TEXT NOT NULL,
+            role TEXT NOT NULL,
+            status TEXT NOT NULL,
+            source_updated_at TIMESTAMPTZ NOT NULL,
+            -- true: delete it. false: keep it (newer than the file).
+            deleted BOOLEAN NOT NULL,
+            -- true: the person has nothing left afterwards and goes too.
+            removes_person BOOLEAN NOT NULL DEFAULT false,
+            message TEXT NOT NULL
         )');
     }
 
     /** Remove the table (after a real import has read its results). */
     public function drop(): void
     {
-        $this->db->statement('DROP TABLE IF EXISTS pg_temp.'.self::TABLE);
+        $this->db->statement('DROP TABLE IF EXISTS pg_temp.'.self::TABLE.', pg_temp.'.self::DELETIONS);
     }
 
     /**
@@ -143,6 +176,8 @@ final class StagingTable
             'action' => $row->isValid() ? null : Action::Skip->value,
             'reason' => $row->isValid() ? null : $row->reason()->value,
             'message' => $row->message(),
+            'ref_email' => $record?->email ?? $this->mentioned($row->raw['email'] ?? '', $this->normaliser->email(...)),
+            'ref_course' => $record?->courseCode ?? $this->mentioned($row->raw['course_code'] ?? '', $this->normaliser->courseCode(...)),
         ];
 
         if (count($this->buffer) >= self::BATCH_SIZE) {
@@ -177,6 +212,23 @@ final class StagingTable
         $this->markRoleConflicts();
         $this->markDuplicates();
         $this->compareWithStoredData($compareWithDatabase);
+        if ($compareWithDatabase) {
+            // With no schema there is nothing stored, so nothing to delete.
+            $this->markDeletions();
+        }
+    }
+
+    /**
+     * Normalise a raw value for ref_email/ref_course, or null if it's empty
+     * (an empty value mentions nothing).
+     *
+     * @param  callable(string): string  $normalise
+     */
+    private function mentioned(string $raw, callable $normalise): ?string
+    {
+        $value = $normalise($raw);
+
+        return $value === '' ? null : $value;
     }
 
     /**
@@ -356,6 +408,70 @@ final class StagingTable
     }
 
     /**
+     * Stage 5: stored enrolments that no row of the file mentions.
+     *
+     * The brief: "the file is the source of truth: after an import, the
+     * database must match the file". So these are deleted, with three
+     * safety rules (see DECISIONS.md):
+     *
+     *   1. "Mentions" counts ANY row, even an invalid one: an enrolment
+     *      whose row has, say, a bad date is kept until the row is fixed.
+     *   2. A file with no valid rows deletes nothing: a header-only or
+     *      completely broken export must not empty the database.
+     *   3. "Never overwrite stored data with older data": an enrolment whose
+     *      stored source_updated_at is newer than the newest one in the file
+     *      is kept (deleted = false). It was probably added after this
+     *      export was made.
+     *
+     * A person whose enrolments are all deleted, and whom the file doesn't
+     * mention at all, is removed too (removes_person).
+     */
+    private function markDeletions(): void
+    {
+        // f: one row of facts about the file. FILTER counts only matching rows.
+        // NOT EXISTS keeps the stored enrolments that no staged row mentions.
+        $this->db->statement('
+            INSERT INTO '.self::DELETIONS.' (enrolment_id, person_id, email, first_name, last_name,
+                course_code, role, status, source_updated_at, deleted, message)
+            SELECT e.id, e.person_id, p.email, p.first_name, p.last_name,
+                   e.course_code, e.role, e.status, e.source_updated_at,
+                   e.source_updated_at <= f.newest,
+                   CASE WHEN e.source_updated_at <= f.newest THEN \'not in the file\'
+                        ELSE format(\'kept: not in the file, but the stored version (source_updated_at %s) is newer than anything in the file (newest %s)\',
+                                    '.$this->local('e.source_updated_at').', '.$this->local('f.newest').')
+                   END
+            FROM enrolments AS e
+            JOIN people AS p ON p.id = e.person_id
+            CROSS JOIN (
+                SELECT max(source_updated_at) AS newest,
+                       count(*) FILTER (WHERE email IS NOT NULL) AS valid_rows
+                FROM '.self::TABLE.'
+            ) AS f
+            WHERE f.valid_rows > 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM '.self::TABLE.' AS s
+                  WHERE s.ref_email = p.email AND s.ref_course = e.course_code
+              )
+        ');
+
+        // A person goes too if, after the deletions, they have no enrolment
+        // left and the file doesn't mention their email anywhere (if it did,
+        // they'd be getting a new enrolment, or have a row to fix).
+        $this->db->statement('
+            UPDATE '.self::DELETIONS.' AS d
+            SET removes_person = true,
+                message = d.message || \'; the person has no enrolments left and is removed\'
+            WHERE d.deleted
+              AND NOT EXISTS (
+                  SELECT 1 FROM enrolments AS e
+                  WHERE e.person_id = d.person_id
+                    AND e.id NOT IN (SELECT enrolment_id FROM '.self::DELETIONS.' WHERE deleted)
+              )
+              AND NOT EXISTS (SELECT 1 FROM '.self::TABLE.' AS s WHERE s.ref_email = d.email)
+        ');
+    }
+
+    /**
      * Write the classified rows to the real tables: every "create" and
      * "update" row, and nothing else.
      *
@@ -371,7 +487,8 @@ final class StagingTable
      *
      * Running the same file twice changes nothing the second time: every
      * row is then "unchanged" (or skipped), so it isn't selected here, and
-     * no updated_at timestamp moves.
+     * no updated_at timestamp moves. Nor is anything deleted: whatever the
+     * first run deleted is gone, and everything left is in the file.
      */
     public function apply(): void
     {
@@ -416,6 +533,25 @@ final class StagingTable
                 updated_at = now()
             WHERE enrolments.source_updated_at <= EXCLUDED.source_updated_at
         ');
+
+        // 3. Deletions decided by stage 5. The source_updated_at match is a
+        //    safety net like the WHERE clauses above: only the exact version
+        //    that was previewed is deleted.
+        $this->db->statement('
+            DELETE FROM enrolments AS e
+            USING '.self::DELETIONS.' AS d
+            WHERE e.id = d.enrolment_id AND d.deleted
+              AND e.source_updated_at = d.source_updated_at
+        ');
+
+        // 4. People left with nothing. The NOT EXISTS is again a safety net:
+        //    never remove someone who still has an enrolment (the foreign
+        //    key would refuse anyway).
+        $this->db->statement('
+            DELETE FROM people AS p
+            WHERE p.id IN (SELECT person_id FROM '.self::DELETIONS.' WHERE removes_person)
+              AND NOT EXISTS (SELECT 1 FROM enrolments AS e WHERE e.person_id = p.id)
+        ');
     }
 
     /**
@@ -448,6 +584,54 @@ final class StagingTable
         } while (count($rows) === self::FETCH_SIZE);
 
         $this->db->statement('CLOSE sync_results');
+    }
+
+    /**
+     * Read every deletion (deleted or kept), ordered by email and course,
+     * calling $onDeletion for each. Same cursor technique as eachResult():
+     * a file that drops most enrolments could list thousands.
+     *
+     * @param  callable(Deletion): void  $onDeletion
+     */
+    public function eachDeletion(callable $onDeletion): void
+    {
+        $this->db->statement('DECLARE sync_deletions_cursor NO SCROLL CURSOR FOR
+            SELECT * FROM '.self::DELETIONS.' ORDER BY email, course_code');
+
+        do {
+            $rows = $this->db->select('FETCH FORWARD '.self::FETCH_SIZE.' FROM sync_deletions_cursor');
+            foreach ($rows as $row) {
+                $onDeletion(new Deletion(
+                    email: $row->email,
+                    firstName: $row->first_name,
+                    lastName: $row->last_name,
+                    courseCode: $row->course_code,
+                    role: $row->role,
+                    status: $row->status,
+                    deleted: (bool) $row->deleted,
+                    removesPerson: (bool) $row->removes_person,
+                    message: $row->message,
+                ));
+            }
+        } while (count($rows) === self::FETCH_SIZE);
+
+        $this->db->statement('CLOSE sync_deletions_cursor');
+    }
+
+    /**
+     * Totals of stage 5.
+     *
+     * @return array{delete: int, kept: int, people: int}
+     */
+    public function deletionCounts(): array
+    {
+        $row = $this->db->selectOne('
+            SELECT count(*) FILTER (WHERE deleted) AS delete,
+                   count(*) FILTER (WHERE NOT deleted) AS kept,
+                   count(DISTINCT person_id) FILTER (WHERE removes_person) AS people
+            FROM '.self::DELETIONS);
+
+        return ['delete' => (int) $row->delete, 'kept' => (int) $row->kept, 'people' => (int) $row->people];
     }
 
     /**
