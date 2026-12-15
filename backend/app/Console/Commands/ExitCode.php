@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-// The namespace matches the folder (app/ -> App\), which is how Composer's
-// PSR-4 autoloader finds this file from the class name.
 namespace App\Console\Commands;
+
+// The namespace above matches the folder (app/ -> App\), which is how
+// Composer's PSR-4 autoloader finds this file from the class name.
 
 /**
  * Process exit codes shared by the sync commands.
