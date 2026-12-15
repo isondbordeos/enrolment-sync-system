@@ -58,6 +58,9 @@ services:
       # Read by backend/tests/bootstrap.php so tests use their own database.
       TEST_DB_DATABASE: ${TEST_DB_DATABASE:-app_test}
       FRONTEND_URL: http://localhost:${FRONTEND_PORT:-5173}
+      # `php artisan serve` handles one request at a time by default. With
+      # several workers, the UI stays responsive while a long import runs.
+      PHP_CLI_SERVER_WORKERS: ${PHP_CLI_SERVER_WORKERS:-4}
     volumes:
       # Bind-mount the source code so your edits take effect without a rebuild.
       - ./backend:/var/www/html
