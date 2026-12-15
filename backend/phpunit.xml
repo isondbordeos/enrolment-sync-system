@@ -15,7 +15,19 @@
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
         </testsuite>
+        <!-- The 200,000-row scale tests. Slow (about a minute), so they are
+             excluded from normal runs by the <groups> block below. -->
+        <testsuite name="Scale">
+            <directory>tests/Scale</directory>
+        </testsuite>
     </testsuites>
+    <!-- Leave out tests marked #[Group('scale')] unless asked for with
+         "php artisan test" with the group option set to scale, which replaces this. -->
+    <groups>
+        <exclude>
+            <group>scale</group>
+        </exclude>
+    </groups>
     <source>
         <include>
             <directory>app</directory>
