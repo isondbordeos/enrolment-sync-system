@@ -17,6 +17,7 @@ use Throwable;
  *
  *   upload()        store the file, preview it, save the preview  -> Import "previewed"
  *   rows()          page through the saved rows, with filters
+ *   deletions()     page through the stored enrolments the file leaves out
  *   apply()         re-run the import for real, save the results  -> Import "applied"
  *   writeRejects()  write rejects.csv: the rows the user must fix
  *
@@ -74,7 +75,7 @@ final class ImportService
         $buffer = new ResultBuffer;
 
         try {
-            $report = $this->importer->preview($absolutePath, $buffer->add(...));
+            $report = $this->importer->preview($absolutePath, $buffer->add(...), $buffer->addDeletion(...));
         } catch (Throwable $e) {
             // A file we can't preview is no use to keep.
             $this->disk()->delete($storedPath);
@@ -89,6 +90,7 @@ final class ImportService
             'columns' => $report->columns,
             'status' => Import::STATUS_PREVIEWED,
             'preview_counts' => $report->counts,
+            'preview_deletions' => $report->deletions,
         ]);
 
         // The import and its rows are saved together, or not at all.
@@ -133,7 +135,7 @@ final class ImportService
                 throw new ImportException('The uploaded file has changed or is missing since it was previewed. Please upload it again.');
             }
 
-            $report = $this->importer->apply($path, $buffer->add(...));
+            $report = $this->importer->apply($path, $buffer->add(...), $buffer->addDeletion(...));
         } catch (Throwable $e) {
             // The import was rolled back, so hand the import back to
             // "previewed" so the user can try again. Keep the reason.
@@ -145,14 +147,17 @@ final class ImportService
             throw $e;
         }
 
-        // The data is committed. Swap the preview rows for the actual results.
+        // The data is committed. Swap the preview's rows and deletions for
+        // the actual results.
         $this->db->transaction(function () use ($import, $buffer, $report): void {
             $this->db->table('import_rows')->where('import_id', $import->id)->delete();
+            $this->db->table('import_deletions')->where('import_id', $import->id)->delete();
             $buffer->saveTo($this->db, $import->id);
 
             Import::query()->whereKey($import->id)->update([
                 'status' => Import::STATUS_APPLIED,
                 'result_counts' => json_encode($report->counts, JSON_THROW_ON_ERROR),
+                'result_deletions' => json_encode($report->deletions, JSON_THROW_ON_ERROR),
                 'applied_at' => now(),
                 'updated_at' => now(),
             ]);
@@ -190,6 +195,25 @@ final class ImportService
             'message' => $row->message,
             'raw' => json_decode($row->raw, true, flags: JSON_THROW_ON_ERROR),
         ]);
+
+        return $paginator;
+    }
+
+    /**
+     * One page of the stored enrolments the file leaves out (deleted, or
+     * kept because newer), ordered by email and course.
+     *
+     * @return LengthAwarePaginator<int, array<string, string|bool>>
+     */
+    public function deletions(Import $import, int $page, int $perPage): LengthAwarePaginator
+    {
+        $paginator = $this->db->table('import_deletions')
+            ->where('import_id', $import->id)
+            ->orderBy('position')
+            ->paginate($perPage, ['email', 'first_name', 'last_name', 'course_code', 'role', 'status', 'deleted', 'removes_person', 'message'], 'page', $page);
+
+        // Database rows are objects; the API returns plain arrays.
+        $paginator->through(static fn (object $row): array => (array) $row);
 
         return $paginator;
     }

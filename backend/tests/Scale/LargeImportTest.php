@@ -179,6 +179,6 @@ final class LargeImportTest extends TestCase
     /** TRUNCATE empties tables at once (much faster than DELETE for 200k rows). */
     private function emptyTables(): void
     {
-        DB::statement('TRUNCATE enrolments, people, import_rows, imports');
+        DB::statement('TRUNCATE enrolments, people, import_rows, import_deletions, imports');
     }
 }

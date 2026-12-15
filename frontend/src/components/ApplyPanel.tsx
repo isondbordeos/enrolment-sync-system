@@ -27,7 +27,8 @@ export function ApplyPanel({ summary, onApplied, onRefresh }: Props) {
   const [error, setError] = useState<string | null>(null)
 
   const { create, update } = summary.preview.counts
-  const writes = create + update
+  const deletes = summary.preview.deletions.delete
+  const changes = create + update + deletes
 
   async function apply() {
     setBusy(true)
@@ -61,12 +62,20 @@ export function ApplyPanel({ summary, onApplied, onRefresh }: Props) {
 
   return (
     <div className="panel">
-      {writes === 0 ? (
+      {changes === 0 ? (
         <p>Applying this file would change nothing in the database.</p>
       ) : (
         <p>
-          Applying will create <strong>{plural(create, 'enrolment')}</strong> and update{' '}
-          <strong>{plural(update, 'enrolment')}</strong>. Skipped and conflicting rows are not written.
+          Applying will create <strong>{plural(create, 'enrolment')}</strong>, update{' '}
+          <strong>{plural(update, 'enrolment')}</strong>
+          {/* Deletions are the risky part, so they get a colour of their own. */}
+          {deletes > 0 ? (
+            <>
+              {' '}
+              and <strong className="error">delete {plural(deletes, 'enrolment')}</strong> not in this file
+            </>
+          ) : null}
+          . Skipped and conflicting rows are not written.
         </p>
       )}
 

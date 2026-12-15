@@ -141,6 +141,32 @@ final class ImportApiTest extends TestCase
     }
 
     #[Test]
+    public function deletions_are_previewed_listed_and_applied(): void
+    {
+        $this->postJson('/api/imports/'.$this->upload($this->sampleFile())->json('data.id').'/apply')->assertOk();
+
+        // A newer export with only the sample's first data row (re-dated):
+        // the other 31 stored enrolments are left out.
+        $lines = file(base_path('sample/enrolments_sample.csv'));
+        $newer = str_replace('2026-02-11T08:00:00', '2026-06-01T08:00:00', $lines[1]);
+        $id = $this->upload(UploadedFile::fake()->createWithContent('one.csv', $lines[0].$newer))
+            ->assertJsonPath('data.preview.deletions.delete', 31)
+            ->assertJsonPath('data.preview.deletions.kept', 0)
+            ->json('data.id');
+
+        $this->getJson("/api/imports/{$id}/deletions?per_page=5")
+            ->assertOk()
+            ->assertJsonPath('meta.total', 31)
+            ->assertJsonCount(5, 'data')
+            ->assertJsonPath('data.0.deleted', true)
+            ->assertJsonPath('data.0.message', fn (string $m) => str_starts_with($m, 'not in the file'));
+        $this->assertSame(32, DB::table('enrolments')->count(), 'Previewing must not delete.');
+
+        $this->postJson("/api/imports/{$id}/apply")->assertJsonPath('data.result.deletions.delete', 31);
+        $this->assertSame(1, DB::table('enrolments')->count());
+    }
+
+    #[Test]
     public function an_import_can_only_be_applied_once(): void
     {
         $id = $this->upload($this->sampleFile())->json('data.id');

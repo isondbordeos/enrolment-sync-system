@@ -6,7 +6,7 @@
  * fetch() directly; they call the typed functions at the bottom.
  */
 
-import type { ImportSummary, RowFilters, RowsPage, Wrapped } from './types.ts'
+import type { DeletionsPage, ImportSummary, RowFilters, RowsPage, Wrapped } from './types.ts'
 
 // Base URL of the backend, from the VITE_API_URL environment variable (set in
 // docker-compose.yml). Vite replaces import.meta.env.* at build time.
@@ -137,6 +137,11 @@ export async function applyImport(id: string): Promise<ImportSummary> {
 /** One page of an import's rows, filtered. */
 export function getRows(id: string, filters: RowFilters, page: number, perPage: number): Promise<RowsPage> {
   return getJson<RowsPage>(`/api/imports/${encodeURIComponent(id)}/rows?${rowsQuery(filters, page, perPage)}`)
+}
+
+/** One page of the stored enrolments the file leaves out. */
+export function getDeletions(id: string, page: number, perPage: number): Promise<DeletionsPage> {
+  return getJson<DeletionsPage>(`/api/imports/${encodeURIComponent(id)}/deletions?page=${page}&per_page=${perPage}`)
 }
 
 /**

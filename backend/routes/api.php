@@ -21,6 +21,7 @@ Route::controller(ImportController::class)->prefix('imports')->group(function ()
     Route::post('/', 'store');
     Route::get('/{import}', 'show')->whereUuid('import');
     Route::get('/{import}/rows', 'rows')->whereUuid('import');
+    Route::get('/{import}/deletions', 'deletions')->whereUuid('import');
     Route::post('/{import}/apply', 'apply')->whereUuid('import');
     Route::get('/{import}/rejects.csv', 'rejects')->whereUuid('import');
 });

@@ -124,6 +124,36 @@ final class ImportController extends Controller
         ]);
     }
 
+    /**
+     * GET /api/imports/{id}/deletions?page=1&per_page=100
+     *
+     * The stored enrolments the file leaves out: deleted on apply (or kept,
+     * when the stored version is newer than the file).
+     */
+    public function deletions(Request $request, Import $import): JsonResponse
+    {
+        $valid = $request->validate([
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:'.self::MAX_PER_PAGE],
+        ]);
+
+        $page = $this->imports->deletions(
+            $import,
+            (int) ($valid['page'] ?? 1),
+            (int) ($valid['per_page'] ?? self::DEFAULT_PER_PAGE),
+        );
+
+        return response()->json([
+            'data' => $page->items(),
+            'meta' => [
+                'page' => $page->currentPage(),
+                'per_page' => $page->perPage(),
+                'total' => $page->total(),
+                'last_page' => $page->lastPage(),
+            ],
+        ]);
+    }
+
     /** POST /api/imports/{id}/apply: write the import. Responds with the result totals. */
     public function apply(Import $import): ImportResource
     {

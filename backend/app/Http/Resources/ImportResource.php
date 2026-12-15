@@ -35,11 +35,14 @@ final class ImportResource extends JsonResource
             'preview' => [
                 'total' => array_sum($import->preview_counts),
                 'counts' => $import->preview_counts,
+                // Stored enrolments the file leaves out: {"delete", "kept", "people"}.
+                'deletions' => $import->preview_deletions,
             ],
             // ...and, once applied, what actually happened.
             'result' => $import->result_counts === null ? null : [
                 'total' => array_sum($import->result_counts),
                 'counts' => $import->result_counts,
+                'deletions' => $import->result_deletions ?? ['delete' => 0, 'kept' => 0, 'people' => 0],
             ],
             'error' => $import->error,
             'created_at' => $import->created_at->toIso8601String(),
@@ -49,6 +52,7 @@ final class ImportResource extends JsonResource
             'links' => [
                 'self' => url("/api/imports/{$import->id}"),
                 'rows' => url("/api/imports/{$import->id}/rows"),
+                'deletions' => url("/api/imports/{$import->id}/deletions"),
                 'apply' => url("/api/imports/{$import->id}/apply"),
                 'rejects' => url("/api/imports/{$import->id}/rejects.csv"),
             ],

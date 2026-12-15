@@ -12,6 +12,7 @@ import { useApi } from '../hooks/useApi.ts'
 import { formatDateTime, plural } from '../lib/labels.ts'
 import { ActionCounts } from './ActionCounts.tsx'
 import { ApplyPanel } from './ApplyPanel.tsx'
+import { DeletionsTable } from './DeletionsTable.tsx'
 import { RowsTable } from './RowsTable.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
 
@@ -45,6 +46,7 @@ export function ImportView({ id, filters, page, onNavigate, onBack }: Props) {
   const applied = summary.result !== null
   // Show the actual result once applied, otherwise the preview.
   const counts = summary.result?.counts ?? summary.preview.counts
+  const deletions = summary.result?.deletions ?? summary.preview.deletions
   const rejects = counts.skip + counts.conflict
 
   /** Turn an action tile on or off; filtering always restarts at page 1. */
@@ -72,7 +74,8 @@ export function ImportView({ id, filters, page, onNavigate, onBack }: Props) {
 
         {applied ? (
           <p className="success" role="status">
-            Import applied: {plural(counts.create, 'enrolment')} created, {plural(counts.update, 'enrolment')} updated.
+            Import applied: {plural(counts.create, 'enrolment')} created, {plural(counts.update, 'enrolment')} updated,{' '}
+            {plural(deletions.delete, 'enrolment')} deleted.
           </p>
         ) : (
           // replace() swaps in the applied import the API returned, without another request.
@@ -90,6 +93,12 @@ export function ImportView({ id, filters, page, onNavigate, onBack }: Props) {
           </p>
         )}
       </section>
+
+      {/* Only when the file leaves stored enrolments out. key: rebuilt
+          after apply, to fetch what actually happened. */}
+      {deletions.delete + deletions.kept > 0 && (
+        <DeletionsTable key={`d-${summary.status}`} importId={summary.id} counts={deletions} applied={applied} />
+      )}
 
       {/* key: when the import changes from preview to applied, the rows
           table is rebuilt so it fetches the actual results. */}

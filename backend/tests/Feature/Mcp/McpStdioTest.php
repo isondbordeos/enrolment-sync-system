@@ -66,7 +66,7 @@ final class McpStdioTest extends TestCase
         ]);
 
         $this->assertFalse($second[0]['result']['isError'], $second[0]['result']['content'][0]['text']);
-        $this->assertStringStartsWith('Applied enrolments_sample.csv: 32 enrolments written.', $second[0]['result']['content'][0]['text']);
+        $this->assertStringStartsWith('Applied enrolments_sample.csv: 32 enrolments written, 0 deleted.', $second[0]['result']['content'][0]['text']);
         $this->assertSame(32, DB::table('enrolments')->count());
     }
 
@@ -117,6 +117,6 @@ final class McpStdioTest extends TestCase
         foreach (Import::query()->pluck('stored_path') as $path) {
             Storage::disk('local')->delete($path);
         }
-        DB::statement('TRUNCATE enrolments, people, import_rows, imports');
+        DB::statement('TRUNCATE enrolments, people, import_rows, import_deletions, imports');
     }
 }

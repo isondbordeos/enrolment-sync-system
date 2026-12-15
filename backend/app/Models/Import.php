@@ -28,6 +28,8 @@ use Illuminate\Support\Carbon;
  * @property string $status
  * @property array<string, int> $preview_counts
  * @property array<string, int>|null $result_counts
+ * @property array{delete: int, kept: int, people: int} $preview_deletions
+ * @property array{delete: int, kept: int, people: int}|null $result_deletions
  * @property string|null $error
  * @property Carbon $created_at
  * @property Carbon $updated_at
@@ -59,6 +61,8 @@ final class Import extends Model
         'status',
         'preview_counts',
         'result_counts',
+        'preview_deletions',
+        'result_deletions',
         'error',
         'applied_at',
     ];
@@ -75,6 +79,8 @@ final class Import extends Model
             'columns' => 'array',
             'preview_counts' => 'array',
             'result_counts' => 'array',
+            'preview_deletions' => 'array',
+            'result_deletions' => 'array',
             'file_size' => 'integer',
             'applied_at' => 'datetime',
         ];

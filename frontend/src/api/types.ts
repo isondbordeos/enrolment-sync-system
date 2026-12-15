@@ -37,6 +37,18 @@ export type ImportStatus = 'previewed' | 'applying' | 'applied'
 /** Totals per action, e.g. { create: 32, update: 0, ... }. */
 export type ActionCounts = Record<Action, number>
 
+/**
+ * Stored enrolments the file leaves out.
+ *   delete  deleted on apply (in a preview: will be)
+ *   kept    left alone, because the stored version is newer than the file
+ *   people  people removed because they have no enrolments left
+ */
+export interface DeletionCounts {
+  delete: number
+  kept: number
+  people: number
+}
+
 /** An uploaded file and what happened to it (GET /api/imports/{id}). */
 export interface ImportSummary {
   id: string
@@ -45,15 +57,30 @@ export interface ImportSummary {
   /** The file's header columns, in file order. */
   columns: string[]
   /** What the preview said would happen. */
-  preview: { total: number; counts: ActionCounts }
+  preview: { total: number; counts: ActionCounts; deletions: DeletionCounts }
   /** What actually happened, once applied (null until then). */
-  result: { total: number; counts: ActionCounts } | null
+  result: { total: number; counts: ActionCounts; deletions: DeletionCounts } | null
   /** Why the last apply attempt failed, if it did. */
   error: string | null
   /** ISO-8601 timestamps. */
   created_at: string
   applied_at: string | null
-  links: { self: string; rows: string; apply: string; rejects: string }
+  links: { self: string; rows: string; deletions: string; apply: string; rejects: string }
+}
+
+/** One stored enrolment the file leaves out (GET /api/imports/{id}/deletions). */
+export interface ImportDeletion {
+  email: string
+  first_name: string
+  last_name: string
+  course_code: string
+  role: string
+  status: string
+  /** true: deleted (or will be). false: kept, and `message` says why. */
+  deleted: boolean
+  /** true: the person has nothing left and is removed too. */
+  removes_person: boolean
+  message: string
 }
 
 /** One classified CSV row (an element of GET /api/imports/{id}/rows). */
@@ -66,10 +93,24 @@ export interface ImportRow {
   raw: Record<string, string>
 }
 
-/** One page of rows, plus where it sits in the whole list. */
+/** Where a page sits in the whole list. */
+export interface PageMeta {
+  page: number
+  per_page: number
+  total: number
+  last_page: number
+}
+
+/** One page of rows. */
 export interface RowsPage {
   data: ImportRow[]
-  meta: { page: number; per_page: number; total: number; last_page: number }
+  meta: PageMeta
+}
+
+/** One page of deletions. */
+export interface DeletionsPage {
+  data: ImportDeletion[]
+  meta: PageMeta
 }
 
 /** Laravel wraps single resources and collections in { data: ... }. */
