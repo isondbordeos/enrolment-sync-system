@@ -174,10 +174,13 @@ an import can make.
   deleted too.
 - **Every preview lists the deletions** (CLI text, web UI, API, MCP) and
   apply does exactly those, under the same lock and transaction.
-- **Scope is the whole database**, as the brief's sentence says. If several
-  exporting systems each sent only *their* courses, this would be wrong;
-  the alternative (only delete within courses that appear in the file)
-  would be a small change in `markDeletions`.
+- **Scope is the whole database**, deliberately: the brief says "after an
+  import, the database must match the file", not "the courses in the
+  file". Each import is therefore expected to be a complete export. Not
+  chosen: deleting only within courses that appear in the file, which
+  would suit several systems each exporting only their own courses, but
+  would leave a course that was dropped entirely in the database forever.
+  It would be a small change in `markDeletions` if that need arises.
 - **The required JSON can't show deletions** (rows have a line; deletions
   don't). Its shape is kept exact; a note goes to stderr instead.
 
