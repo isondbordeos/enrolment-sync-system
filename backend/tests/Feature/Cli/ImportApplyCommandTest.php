@@ -58,6 +58,34 @@ final class ImportApplyCommandTest extends TestCase
     }
 
     #[Test]
+    public function enrolments_left_out_of_the_file_are_shown_and_deleted(): void
+    {
+        $this->sync(['import', '--file', base_path('sample/enrolments_sample.csv')]);
+
+        // A newer export with just the sample's first data row (re-dated, as
+        // a fresh export would be): the other 31 stored enrolments are gone
+        // from it. Being newer than all of them, none is kept as newer.
+        $lines = file(base_path('sample/enrolments_sample.csv'));
+        $smaller = tempnam(sys_get_temp_dir(), 'sync').'.csv';
+        file_put_contents($smaller, $lines[0].str_replace('2026-02-11T08:00:00', '2026-06-01T08:00:00', $lines[1]));
+
+        try {
+            // Text: a "Not in the file" section, and the summary says so.
+            $text = $this->sync(['import', '--file', $smaller, '--dry-run']);
+            $this->assertStringContainsString("\nNot in the file:\n  delete  ", $text->getOutput());
+            $this->assertMatchesRegularExpression('/Not in the file: 31 enrolments to delete \(\d+ people removed\), 0 kept as newer\.$/', trim($text->getOutput()));
+
+            // JSON: stdout keeps the brief's exact shape; the note goes to stderr.
+            $json = $this->sync(['import', '--file', $smaller, '--format=json']);
+            $this->assertSame('{"rows":[{"line":1,"action":"update","reason":"ok"}]}'."\n", $json->getOutput());
+            $this->assertStringStartsWith('Note: the file leaves out 31 stored enrolments: 31 deleted, 0 kept', $json->getErrorOutput());
+            $this->assertSame(1, DB::table('enrolments')->count());
+        } finally {
+            @unlink($smaller);
+        }
+    }
+
+    #[Test]
     public function two_imports_at_the_same_time_do_not_corrupt_data(): void
     {
         // start() launches a process WITHOUT waiting for it, so both imports

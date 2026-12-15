@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Import\Action;
+use App\Import\Deletion;
 use App\Import\Importer;
 use App\Import\ImportException;
 use App\Import\ImportReport;
@@ -105,7 +106,7 @@ final class ImportCommand extends SyncCommand
         // never leaves half a JSON document behind.
         $first = true;
 
-        $this->runImport($importer, $file, $dryRun, function (RowResult $row) use (&$first): void {
+        $report = $this->runImport($importer, $file, $dryRun, function (RowResult $row) use (&$first): void {
             // "use (&$first)" lets the closure change the outer $first variable.
             // write() (unlike writeln) adds no newline, so the output is
             // compact JSON with no whitespace, exactly as in the brief.
@@ -115,6 +116,30 @@ final class ImportCommand extends SyncCommand
 
         // A file with only a header has no rows: still a valid document.
         $this->output->writeln($first ? '{"rows":[]}' : ']}');
+
+        // The brief fixes the JSON shape to file rows only, so deletions
+        // (stored enrolments with no row) can't appear in it. Say so on
+        // stderr, which doesn't disturb the JSON on stdout.
+        $this->deletionNote($report);
+    }
+
+    /** The stderr note for --format=json when the file leaves enrolments out. */
+    private function deletionNote(ImportReport $report): void
+    {
+        ['delete' => $delete, 'kept' => $kept] = $report->deletions;
+        if ($delete === 0 && $kept === 0) {
+            return;
+        }
+
+        $this->output->getErrorStyle()->writeln(sprintf(
+            'Note: the file leaves out %d stored %s: %d %s, %d kept because the stored version is newer. '
+            .'The JSON lists file rows only; use --format=text to see them.',
+            $delete + $kept,
+            $delete + $kept === 1 ? 'enrolment' : 'enrolments',
+            $delete,
+            $report->dryRun ? 'would be deleted' : 'deleted',
+            $kept,
+        ));
     }
 
     /**
@@ -129,20 +154,37 @@ final class ImportCommand extends SyncCommand
         // The column headings are printed with the first row, not before the
         // import starts, so a failed import leaves stdout empty.
         $first = true;
+        $firstDeletion = true;
 
-        $report = $this->runImport($importer, $file, $dryRun, function (RowResult $row) use (&$first): void {
-            if ($first) {
-                $this->line(sprintf('%6s  %-9s  %-21s  %s', 'line', 'action', 'reason', 'details'));
-                $first = false;
-            }
-            $this->line(sprintf(
-                '%6d  %-9s  %-21s  %s',
-                $row->line,
-                $row->action->value,
-                $row->reason->value,
-                $row->message,
-            ));
-        });
+        $report = $this->runImport(
+            $importer,
+            $file,
+            $dryRun,
+            function (RowResult $row) use (&$first): void {
+                if ($first) {
+                    $this->line(sprintf('%6s  %-9s  %-21s  %s', 'line', 'action', 'reason', 'details'));
+                    $first = false;
+                }
+                $this->line(sprintf(
+                    '%6d  %-9s  %-21s  %s',
+                    $row->line,
+                    $row->action->value,
+                    $row->reason->value,
+                    $row->message,
+                ));
+            },
+            // Deletions arrive after all the rows. Each is printed as it
+            // arrives (not collected first), so even a file that leaves out
+            // most of the database uses no extra memory.
+            function (Deletion $d) use (&$firstDeletion): void {
+                if ($firstDeletion) {
+                    $this->newLine();
+                    $this->line('Not in the file:');
+                    $firstDeletion = false;
+                }
+                $this->line(sprintf('  %-6s  %-30s  %-10s  %-9s  %s', $d->deleted ? 'delete' : 'keep', $d->email, $d->courseCode, $d->role, $d->message));
+            },
+        );
 
         $this->printSummary($report);
     }
@@ -154,17 +196,20 @@ final class ImportCommand extends SyncCommand
      * didn't happen.
      *
      * @param  callable(RowResult): void  $onRow
+     * @param  (callable(Deletion): void)|null  $onDeletion
      */
-    private function runImport(Importer $importer, string $file, bool $dryRun, callable $onRow): ImportReport
+    private function runImport(Importer $importer, string $file, bool $dryRun, callable $onRow, ?callable $onDeletion = null): ImportReport
     {
         return $dryRun
-            ? $importer->preview($file, $onRow)
-            : $importer->apply($file, $onRow);
+            ? $importer->preview($file, $onRow, $onDeletion)
+            : $importer->apply($file, $onRow, $onDeletion);
     }
 
     /**
      * "Dry run: 36 rows — 32 create, 0 update, 0 unchanged, 2 skip, 2 conflict. Nothing was written."
      * "Import: 36 rows — 32 create, ... . 32 enrolments written."
+     * When the file leaves stored enrolments out, a last sentence says so:
+     * "... Not in the file: 3 enrolments deleted (1 person removed), 1 kept as newer."
      */
     private function printSummary(ImportReport $report): void
     {
@@ -183,7 +228,30 @@ final class ImportCommand extends SyncCommand
             $report->dryRun
                 ? 'Nothing was written.'
                 : sprintf('%d enrolments written.', $report->count(Action::Create) + $report->count(Action::Update)),
-        ));
+        ).$this->deletionSentence($report));
+    }
+
+    /** " Not in the file: ..." or "" when nothing is left out. */
+    private function deletionSentence(ImportReport $report): string
+    {
+        ['delete' => $delete, 'kept' => $kept, 'people' => $people] = $report->deletions;
+        if ($delete === 0 && $kept === 0) {
+            return '';
+        }
+
+        return sprintf(
+            ' Not in the file: %s %s%s, %d kept as newer.',
+            $this->enrolments($delete),
+            $report->dryRun ? 'to delete' : 'deleted',
+            $people > 0 ? sprintf(' (%d %s removed)', $people, $people === 1 ? 'person' : 'people') : '',
+            $kept,
+        );
+    }
+
+    /** "1 enrolment" / "3 enrolments". */
+    private function enrolments(int $n): string
+    {
+        return $n.' enrolment'.($n === 1 ? '' : 's');
     }
 
     /** Database messages can span several lines; the first one says what went wrong. */
