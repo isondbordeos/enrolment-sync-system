@@ -3,8 +3,10 @@
  *
  * Every request to the backend goes through this file, so the base URL,
  * headers and error handling live in one place. Components never call
- * fetch() directly; they call typed functions like ping() below.
+ * fetch() directly; they call the typed functions at the bottom.
  */
+
+import type { ImportSummary, RowFilters, RowsPage, Wrapped } from './types.ts'
 
 // Base URL of the backend, from the VITE_API_URL environment variable (set in
 // docker-compose.yml). Vite replaces import.meta.env.* at build time.
@@ -97,4 +99,72 @@ export interface PingResponse {
 /** Check that the backend is up. Resolves with its greeting message. */
 export function ping(): Promise<PingResponse> {
   return getJson<PingResponse>('/api/ping')
+}
+
+// --- Imports -------------------------------------------------------------------
+
+/**
+ * Upload a CSV file. The backend stores and previews it, and answers with
+ * the preview totals.
+ *
+ * FormData builds a "multipart/form-data" body, the same as an HTML form
+ * with a file input. We must NOT set Content-Type ourselves: the browser
+ * adds it, including the "boundary" string that separates the parts.
+ */
+export async function uploadImport(file: File): Promise<ImportSummary> {
+  const form = new FormData()
+  form.append('file', file)
+
+  const response = await getJson<Wrapped<ImportSummary>>('/api/imports', { method: 'POST', body: form })
+  return response.data
+}
+
+/** The most recent imports, newest first. */
+export async function listImports(): Promise<ImportSummary[]> {
+  return (await getJson<Wrapped<ImportSummary[]>>('/api/imports')).data
+}
+
+/** One import by id. */
+export async function getImport(id: string): Promise<ImportSummary> {
+  return (await getJson<Wrapped<ImportSummary>>(`/api/imports/${encodeURIComponent(id)}`)).data
+}
+
+/** Apply a previewed import. Resolves with the updated import, including its result. */
+export async function applyImport(id: string): Promise<ImportSummary> {
+  return (await getJson<Wrapped<ImportSummary>>(`/api/imports/${encodeURIComponent(id)}/apply`, { method: 'POST' })).data
+}
+
+/** One page of an import's rows, filtered. */
+export function getRows(id: string, filters: RowFilters, page: number, perPage: number): Promise<RowsPage> {
+  return getJson<RowsPage>(`/api/imports/${encodeURIComponent(id)}/rows?${rowsQuery(filters, page, perPage)}`)
+}
+
+/**
+ * The query string for the rows endpoint, e.g.
+ * "action=skip%2Cconflict&reason=invalid_email&page=2&per_page=50".
+ * Exported so it can be unit-tested.
+ *
+ * URLSearchParams takes care of escaping each value (the comma becomes %2C).
+ * Empty filters are left out entirely, which the API reads as "all".
+ */
+export function rowsQuery(filters: RowFilters, page: number, perPage: number): string {
+  const params = new URLSearchParams()
+  if (filters.actions.length > 0) {
+    params.set('action', filters.actions.join(','))
+  }
+  if (filters.reason !== null) {
+    params.set('reason', filters.reason)
+  }
+  params.set('page', String(page))
+  params.set('per_page', String(perPage))
+  return params.toString()
+}
+
+/**
+ * The download URL of an import's rejects.csv. A plain link (not fetch) is
+ * used for downloads: the browser then streams the file to disk and shows its
+ * normal download UI.
+ */
+export function rejectsUrl(id: string): string {
+  return `${API_URL}/api/imports/${encodeURIComponent(id)}/rejects.csv`
 }
