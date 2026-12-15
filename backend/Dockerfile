@@ -6,9 +6,11 @@ FROM php:8.4-cli
 # System packages and PHP extensions:
 #   libpq-dev + pdo_pgsql  let PHP talk to PostgreSQL
 #   libzip-dev + zip, git, unzip  are used by Composer to install packages
+#   libicu-dev + intl  Unicode support; the importer uses its Normalizer
+#                      class to put names into one canonical form (NFC)
 # Removing the apt lists afterwards keeps the image smaller.
-RUN apt-get update && apt-get install -y --no-install-recommends git unzip libzip-dev libpq-dev \
-    && docker-php-ext-install pdo_pgsql zip \
+RUN apt-get update && apt-get install -y --no-install-recommends git unzip libzip-dev libpq-dev libicu-dev \
+    && docker-php-ext-install pdo_pgsql zip intl \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy the Composer binary in from the official Composer image.
