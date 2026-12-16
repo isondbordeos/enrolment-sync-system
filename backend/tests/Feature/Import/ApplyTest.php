@@ -183,6 +183,22 @@ final class ApplyTest extends TestCase
         $this->assertNull(DB::scalar("SELECT to_regclass('pg_temp.sync_staging')"));
     }
 
+    #[Test]
+    public function a_future_typo_can_no_longer_block_later_exports(): void
+    {
+        // An export with a typo: 2062 instead of 2026. It is rejected...
+        $results = [];
+        $this->apply($this->csv([self::annRow(updatedAt: '2062-02-11T08:00:00')]), $results);
+        $this->assertSame('skip', $results[1]->action->value);
+        $this->assertSame('bad_date', $results[1]->reason->value);
+        $this->assertSame(0, DB::table('enrolments')->count());
+
+        // ...so the next, correct export is applied normally, instead of
+        // being skipped as "older" than the typo forever.
+        $this->apply($this->csv([self::annRow(updatedAt: '2026-02-11T08:00:00')]), $results);
+        $this->assertSame('create', $results[1]->action->value);
+    }
+
     // --- Helpers ----------------------------------------------------------------
 
     private static function annRow(string $role = 'student', string $status = 'active', string $updatedAt = '2026-02-11T08:00:00', string $lastName = 'Lee'): string

@@ -13,27 +13,12 @@ use App\Import\RowResult;
 use Illuminate\Database\QueryException;
 use PDOException;
 
-/**
- * `php bin/sync import --file <csv> [--dry-run] [--format=json|text]`
- *
- * Imports an enrolments CSV file. With --dry-run it only reports what would
- * change and writes nothing.
- *
- * This command is a thin layer: it reads the options, calls the shared
- * Importer, and formats what comes back. All import logic lives in
- * App\Import, so the web UI and API behave identically.
- */
 final class ImportCommand extends SyncCommand
 {
-    /** @var list<string> Allowed values for --format. */
+    /** @var list<string> */
     private const array FORMATS = ['json', 'text'];
 
     /**
-     * Laravel's signature syntax. Each {...} declares one input:
-     *   {--file=}         an option that takes a value: --file=x.csv or --file x.csv
-     *   {--dry-run}       a flag: true if given, false if not
-     *   {--format=text}   an option with a default value, "text"
-     * The text after " : " is the help line shown by `php bin/sync help import`.
      *
      * @var string
      */
@@ -45,13 +30,8 @@ final class ImportCommand extends SyncCommand
     /** @var string */
     protected $description = 'Import an enrolments CSV file';
 
-    /**
-     * Run the command. Laravel's container passes in the Importer, already
-     * wired to the database connection.
-     */
     public function handle(Importer $importer): int
     {
-        // option() returns mixed, so the checks below confirm the types.
         $file = $this->option('file');
         $format = $this->option('format');
 
@@ -67,7 +47,6 @@ final class ImportCommand extends SyncCommand
             ));
         }
 
-        // A flag option is true when given, false when not.
         $dryRun = (bool) $this->option('dry-run');
 
         try {
@@ -91,39 +70,20 @@ final class ImportCommand extends SyncCommand
         return ExitCode::OK;
     }
 
-    /**
-     * Print exactly the shape the brief requires:
-     *   {"rows":[{"line":1,"action":"create","reason":"ok"}, ...]}
-     *
-     * The JSON is written piece by piece as rows arrive, rather than built
-     * as one big array and passed to json_encode at the end. A 200,000-row
-     * array would use a lot of memory; streaming uses almost none.
-     */
     private function printJson(Importer $importer, string $file, bool $dryRun): void
     {
-        // Nothing reaches stdout until the file has been opened and checked,
-        // because the Importer opens it before calling onRow. So a bad file
-        // never leaves half a JSON document behind.
         $first = true;
 
         $report = $this->runImport($importer, $file, $dryRun, function (RowResult $row) use (&$first): void {
-            // "use (&$first)" lets the closure change the outer $first variable.
-            // write() (unlike writeln) adds no newline, so the output is
-            // compact JSON with no whitespace, exactly as in the brief.
             $this->output->write(($first ? '{"rows":[' : ',').json_encode($row->toJsonArray(), JSON_THROW_ON_ERROR));
             $first = false;
         });
 
-        // A file with only a header has no rows: still a valid document.
         $this->output->writeln($first ? '{"rows":[]}' : ']}');
 
-        // The brief fixes the JSON shape to file rows only, so deletions
-        // (stored enrolments with no row) can't appear in it. Say so on
-        // stderr, which doesn't disturb the JSON on stdout.
         $this->deletionNote($report);
     }
 
-    /** The stderr note for --format=json when the file leaves enrolments out. */
     private function deletionNote(ImportReport $report): void
     {
         ['delete' => $delete, 'kept' => $kept] = $report->deletions;
@@ -142,17 +102,8 @@ final class ImportCommand extends SyncCommand
         ));
     }
 
-    /**
-     * Human-readable output: one line per row, then totals.
-     *
-     *    line  action     reason                 details
-     *       1  create     ok                     new person and enrolment
-     *       5  skip       invalid_email          email: 'john@...' is not a valid email address
-     */
     private function printText(Importer $importer, string $file, bool $dryRun): void
     {
-        // The column headings are printed with the first row, not before the
-        // import starts, so a failed import leaves stdout empty.
         $first = true;
         $firstDeletion = true;
 
@@ -190,11 +141,6 @@ final class ImportCommand extends SyncCommand
     }
 
     /**
-     * Preview or apply, depending on --dry-run. Either way the rows arrive
-     * through $onRow in line order. For a real import they arrive only after
-     * the data has been committed, so the output never claims a write that
-     * didn't happen.
-     *
      * @param  callable(RowResult): void  $onRow
      * @param  (callable(Deletion): void)|null  $onDeletion
      */

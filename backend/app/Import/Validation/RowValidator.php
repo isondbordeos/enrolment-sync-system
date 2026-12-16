@@ -9,6 +9,7 @@ use App\Import\Csv\CsvRecord;
 use App\Import\Reason;
 use App\Import\Role;
 use App\Import\Status;
+use Closure;
 use DateTimeImmutable;
 use InvalidArgumentException;
 
@@ -32,13 +33,26 @@ use InvalidArgumentException;
 final class RowValidator
 {
     /**
+     * How far in the future source_updated_at may be, in seconds (one day).
+     * Exporting systems' clocks are not perfectly in sync, so a few minutes
+     * or hours ahead is tolerated; years ahead is a typo.
+     */
+    public const int FUTURE_TOLERANCE_SECONDS = 86_400;
+
+    /**
      * The dependencies are passed in ("dependency injection") rather than
      * created inside, so a test can pass a parser for another time zone.
      * The defaults keep normal use simple: new RowValidator().
+     *
+     * $clock returns "now"; null means the real clock. Tests pass a fixed
+     * time, so they give the same result whatever day they run on.
+     *
+     * @param  (Closure(): DateTimeImmutable)|null  $clock
      */
     public function __construct(
         private readonly Normaliser $normaliser = new Normaliser,
         private readonly LocalDateTimeParser $dates = new LocalDateTimeParser,
+        private readonly ?Closure $clock = null,
     ) {}
 
     public function validate(CsvRecord $record): ValidatedRow
@@ -101,6 +115,20 @@ final class RowValidator
             );
         }
 
+        // A record can't have been changed in the future. A typo like 2062
+        // instead of 2026 would otherwise be stored, and then every later,
+        // correct export would look OLDER and be skipped as stale_source
+        // forever: the "never overwrite with older data" rule would protect
+        // the typo. Only source_updated_at is checked; future course dates
+        // (starts_at, ends_at) are normal.
+        if ($sourceUpdatedAt !== null && $this->isInTheFuture($sourceUpdatedAt)) {
+            $problems[] = new Problem(
+                Reason::BadDate,
+                Columns::SOURCE_UPDATED_AT,
+                sprintf("'%s' is in the future", trim($record->get(Columns::SOURCE_UPDATED_AT))),
+            );
+        }
+
         if ($problems !== []) {
             return ValidatedRow::invalid($record->line, $record->values, $problems);
         }
@@ -122,6 +150,23 @@ final class RowValidator
             status: $status,
             sourceUpdatedAt: $sourceUpdatedAt,
         ));
+    }
+
+    /**
+     * Is this moment later than now plus the tolerance?
+     *
+     * Compared as Unix timestamps (seconds since 1970, always UTC), not with
+     * DateTime::modify(): modify() does wall-clock arithmetic, which
+     * daylight saving can shift by an hour.
+     */
+    private function isInTheFuture(DateTimeImmutable $moment): bool
+    {
+        // Read the clock on every call, not once in the constructor: the MCP
+        // server keeps one validator alive for as long as it runs, so a "now"
+        // saved at startup would grow more out of date every hour.
+        $now = $this->clock !== null ? ($this->clock)() : new DateTimeImmutable;
+
+        return $moment->getTimestamp() > $now->getTimestamp() + self::FUTURE_TOLERANCE_SECONDS;
     }
 
     /**

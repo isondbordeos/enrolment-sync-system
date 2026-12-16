@@ -106,8 +106,6 @@ final class Importer
      */
     private function run(string $path, bool $write, callable $onRow, ?callable $onDeletion): ImportReport
     {
-        // Open the file BEFORE starting a transaction: a missing file or bad
-        // header is reported without touching the database at all.
         $reader = CsvReader::open($path);
         $staging = new StagingTable($this->db, $this->timezone);
 
@@ -116,9 +114,6 @@ final class Importer
         try {
             $staging->create();
 
-            // Parse + validate, one row at a time, straight into the temp
-            // table. This is the slow part for a big file, and it needs no
-            // lock, since it only reads the file.
             foreach ($reader->records() as $record) {
                 $staging->add($this->validator->validate($record));
             }

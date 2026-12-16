@@ -16,11 +16,6 @@ decisions that the brief leaves open or that changed direction, for example:
   [DECISIONS.md](DECISIONS.md#6-deletions);
 - publishing the database port for desktop tools, bound to localhost only.
 
-I asked for **every file to be commented**, including tests, config and
-scripts, explaining what each part does and why, so that I could review and
-learn the code as it was written. That is why the comments are more
-detailed than a codebase would usually need.
-
 ## Where AI helped
 
 - **Writing the code**: the Docker setup, the import core (CSV reader,
@@ -41,6 +36,13 @@ detailed than a codebase would usually need.
   were raised with me to decide (see the schema section of DECISIONS.md).
 
 ## Where AI output was wrong, and how it was noticed
+
+- I remember the one issue I experienced before where there's an issue on not
+  updating the data after the import and the causes is the date where the validation
+  is only checking if the one on the database is latest and the one from the import 
+  is older by date. I confirm it to the AI to check for any possibilities on the
+  current workflow and it's not checking the data should not be from the future. I
+  ask claude to fix this as well.
 
 ### The main example: daylight-saving overlap
 

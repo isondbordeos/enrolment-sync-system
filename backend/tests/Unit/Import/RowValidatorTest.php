@@ -10,6 +10,7 @@ use App\Import\Role;
 use App\Import\Status;
 use App\Import\Validation\Problem;
 use App\Import\Validation\RowValidator;
+use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -147,6 +148,63 @@ final class RowValidatorTest extends TestCase
         $row = (new RowValidator)->validate($this->record(['role' => 'Admin']));
 
         $this->assertSame("role: 'admin' is not a valid role (expected one of: student, teacher, assistant)", $row->message());
+    }
+
+    /**
+     * A validator whose clock always says 2026-12-15 00:00 UTC
+     * (13:00 the same day in Auckland, which is on daylight time, +13:00).
+     */
+    private function validatorAtFixedTime(): RowValidator
+    {
+        return new RowValidator(clock: static fn (): DateTimeImmutable => new DateTimeImmutable('2026-12-15T00:00:00Z'));
+    }
+
+    #[Test]
+    public function a_source_updated_at_in_the_future_is_a_bad_date(): void
+    {
+        $row = $this->validatorAtFixedTime()->validate($this->record(['source_updated_at' => '2062-02-11T08:00:00']));
+
+        $this->assertFalse($row->isValid());
+        $this->assertSame(Reason::BadDate, $row->reason());
+        $this->assertSame("source_updated_at: '2062-02-11T08:00:00' is in the future", $row->message());
+    }
+
+    /**
+     * The edge of the tolerance. "Now" is 2026-12-15 13:00 Auckland time;
+     * one day later is 2026-12-16 13:00. Up to that moment is accepted,
+     * one second after it is not.
+     *
+     * @return array<string, array{string, bool}>
+     */
+    public static function nearTheTolerance(): array
+    {
+        return [
+            'an hour ahead (clock drift)' => ['2026-12-15T14:00:00', true],
+            'exactly one day ahead' => ['2026-12-16T13:00:00', true],
+            'one second past the tolerance' => ['2026-12-16T13:00:01', false],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('nearTheTolerance')]
+    public function a_little_clock_drift_is_tolerated(string $updatedAt, bool $valid): void
+    {
+        $row = $this->validatorAtFixedTime()->validate($this->record(['source_updated_at' => $updatedAt]));
+
+        $this->assertSame($valid, $row->isValid());
+    }
+
+    #[Test]
+    public function future_course_dates_are_fine(): void
+    {
+        // Courses are often enrolled before they start: only
+        // source_updated_at can't be in the future.
+        $row = $this->validatorAtFixedTime()->validate($this->record([
+            'starts_at' => '2030-02-01T09:00:00',
+            'ends_at' => '2030-06-30T17:00:00',
+        ]));
+
+        $this->assertTrue($row->isValid());
     }
 
     /**
