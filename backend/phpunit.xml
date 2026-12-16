@@ -1,8 +1,4 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--
-    PHPUnit configuration: which tests to run and the environment they run in.
-    bootstrap: runs before the tests; it picks the separate test database.
--->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="tests/bootstrap.php"
@@ -15,14 +11,10 @@
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
         </testsuite>
-        <!-- The 200,000-row scale tests. Slow (about a minute), so they are
-             excluded from normal runs by the <groups> block below. -->
         <testsuite name="Scale">
             <directory>tests/Scale</directory>
         </testsuite>
     </testsuites>
-    <!-- Leave out tests marked #[Group('scale')] unless asked for with
-         "php artisan test" with the group option set to scale, which replaces this. -->
     <groups>
         <exclude>
             <group>scale</group>
@@ -33,16 +25,12 @@
             <directory>app</directory>
         </include>
     </source>
-    <!-- Environment variables set for every test run. -->
     <php>
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
-        <!-- Test on PostgreSQL, the same engine as production, because the
-             import relies on Postgres-specific SQL. The database name comes
-             from tests/bootstrap.php. -->
         <env name="DB_CONNECTION" value="pgsql"/>
         <env name="DB_URL" value=""/>
         <env name="MAIL_MAILER" value="array"/>

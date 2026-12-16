@@ -13,14 +13,6 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 use Tests\Unit\Import\TempFiles;
 
-/**
- * Tests the MCP server's protocol handling and its two tools, by passing
- * JSON-RPC lines straight to McpServer::handleLine() (no process needed).
- * McpStdioTest checks the real `bin/sync mcp` process.
- *
- * The rule under test above all: apply_import refuses to run without a
- * token that preview_import issued for the same file.
- */
 final class McpServerTest extends TestCase
 {
     use RefreshDatabase;
@@ -28,17 +20,14 @@ final class McpServerTest extends TestCase
 
     private McpServer $server;
 
-    /** Request ids just need to be unique within a test. */
     private int $nextId = 1;
 
     protected function setUp(): void
     {
         parent::setUp();
-        Storage::fake('local'); // Previews copy the file: keep copies out of real storage.
+        Storage::fake('local');
         $this->server = $this->app->make(McpServer::class);
     }
-
-    // --- Protocol -----------------------------------------------------------------------
 
     #[Test]
     public function initialize_agrees_the_clients_protocol_version_when_supported(): void
@@ -71,11 +60,6 @@ final class McpServerTest extends TestCase
         $this->assertSame('{"jsonrpc":"2.0","id":7,"result":{}}', $this->server->handleLine('{"jsonrpc":"2.0","id":7,"method":"ping"}'));
     }
 
-    /**
-     * Malformed messages get the standard JSON-RPC error codes.
-     *
-     * @return array<string, array{string, int}>
-     */
     public static function badMessages(): array
     {
         return [
@@ -108,8 +92,6 @@ final class McpServerTest extends TestCase
         $this->assertFalse($tools['apply_import']['annotations']['readOnlyHint']);
     }
 
-    // --- preview_import -------------------------------------------------------------------
-
     #[Test]
     public function preview_reports_counts_and_problems_and_writes_nothing(): void
     {
@@ -129,7 +111,6 @@ final class McpServerTest extends TestCase
         $sample = $this->sampleFile();
         $this->callTool('apply_import', ['file' => $sample, 'token' => $this->previewToken($sample)]);
 
-        // A newer export with only the first data row (re-dated): 31 left out.
         $lines = file($sample);
         $smaller = $this->tempFile($lines[0].str_replace('2026-02-11T08:00:00', '2026-06-01T08:00:00', $lines[1]));
         $preview = $this->callTool('preview_import', ['file' => $smaller]);
@@ -160,8 +141,6 @@ final class McpServerTest extends TestCase
         $this->assertStringStartsWith('Missing required column(s):', $result['content'][0]['text']);
     }
 
-    // --- apply_import: the token rule -----------------------------------------------------
-
     #[Test]
     public function apply_with_the_previews_token_writes_the_data(): void
     {
@@ -189,7 +168,6 @@ final class McpServerTest extends TestCase
         $file = $this->sampleFile();
         $token = $this->previewToken($file);
 
-        // Change the last character of the signature.
         $altered = substr($token, 0, -1).(str_ends_with($token, 'A') ? 'B' : 'A');
 
         $this->assertRefused($this->callTool('apply_import', ['file' => $file, 'token' => $altered]), 'This token was not issued by preview_import.');
@@ -211,7 +189,6 @@ final class McpServerTest extends TestCase
     {
         $file = $this->sampleFile();
         $token = $this->previewToken($file);
-        // Someone edits the file after the preview was looked at.
         file_put_contents($file, "user99@example.com,Zed,Zee,CS101,student,2026-03-11T09:00:00,2026-11-11T17:00:00,active,2026-02-11T08:00:00\n", FILE_APPEND);
 
         $this->assertRefused($this->callTool('apply_import', ['file' => $file, 'token' => $token]), 'This token was issued for a different file, or the file has changed');
@@ -233,20 +210,11 @@ final class McpServerTest extends TestCase
         $file = $this->sampleFile();
         $token = $this->previewToken($file);
 
-        // travel() moves Laravel's clock forward, as if time had passed.
         $this->travel(61)->minutes();
 
         $this->assertRefused($this->callTool('apply_import', ['file' => $file, 'token' => $token]), 'This token has expired (tokens are valid for 60 minutes).');
     }
 
-    // --- Helpers ----------------------------------------------------------------------------
-
-    /**
-     * Send a request and return its "result" (failing the test on an error response).
-     *
-     * @param  array<string, mixed>  $params
-     * @return array<string, mixed>
-     */
     private function request(string $method, array $params = []): array
     {
         $line = json_encode(['jsonrpc' => '2.0', 'id' => $this->nextId++, 'method' => $method, 'params' => (object) $params]);
@@ -257,35 +225,23 @@ final class McpServerTest extends TestCase
         return $response['result'];
     }
 
-    /**
-     * @param  array<string, mixed>  $arguments
-     * @return array<string, mixed>
-     */
     private function callTool(string $name, array $arguments): array
     {
         return $this->request('tools/call', ['name' => $name, 'arguments' => $arguments]);
     }
 
-    /** Preview a file and return the token. */
     private function previewToken(string $file): string
     {
         return $this->callTool('preview_import', ['file' => $file])['structuredContent']['token'];
     }
 
-    /**
-     * Assert a tool call was refused with the given message, and nothing was written.
-     *
-     * @param  array<string, mixed>  $result
-     */
     private function assertRefused(array $result, string $messageStart): void
     {
         $this->assertTrue($result['isError']);
         $this->assertStringStartsWith($messageStart, $result['content'][0]['text']);
-        // Nothing written by the refused call (a test may have applied earlier: 32).
         $this->assertContains(DB::table('enrolments')->count(), [0, 32]);
     }
 
-    /** A copy of the sample file that a test may modify. */
     private function sampleFile(): string
     {
         return $this->tempFile((string) file_get_contents(base_path('sample/enrolments_sample.csv')));

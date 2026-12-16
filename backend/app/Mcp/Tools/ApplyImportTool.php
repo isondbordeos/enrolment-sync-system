@@ -11,14 +11,6 @@ use App\Mcp\Tool;
 use App\Mcp\ToolError;
 use App\Mcp\ToolResult;
 
-/**
- * apply_import: write a previewed file to the database.
- *
- * Refuses without a valid token from preview_import for this exact file
- * (see PreviewTokens). Like the web UI's apply, it re-runs the import
- * against the database as it is now, under the import lock, and reports
- * what really happened.
- */
 final class ApplyImportTool implements Tool
 {
     use FileArgument;
@@ -56,9 +48,6 @@ final class ApplyImportTool implements Tool
 
     public function annotations(): array
     {
-        // It writes (not read-only) and can delete enrolments the file
-        // leaves out (destructive, so clients should ask before calling).
-        // Applying the same file again changes nothing (idempotent).
         return ['title' => 'Apply enrolment import', 'readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => true, 'openWorldHint' => false];
     }
 
@@ -70,7 +59,6 @@ final class ApplyImportTool implements Tool
         }
         $path = $this->file($arguments);
 
-        // Throws PreviewTokenException (shown to the agent) if refused.
         $import = $this->tokens->verify($token, $path);
         $applied = $this->imports->apply($import);
 
@@ -88,8 +76,6 @@ final class ApplyImportTool implements Tool
         foreach (Action::cases() as $action) {
             $lines[] = sprintf('  %-10s %d', $action->value, $counts[$action->value] ?? 0);
         }
-        // != (not !==): equal if they have the same keys and values in any
-        // order. JSONB columns don't keep key order, so order can differ.
         if ($counts != $applied->preview_counts || $deletions != $applied->preview_deletions) {
             $lines[] = '';
             $lines[] = 'The result differs from the preview: the database changed between preview and apply. The figures above are what actually happened.';

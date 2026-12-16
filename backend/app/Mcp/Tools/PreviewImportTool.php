@@ -10,18 +10,10 @@ use App\Import\PreviewTokens;
 use App\Mcp\Tool;
 use App\Mcp\ToolResult;
 
-/**
- * preview_import: check a CSV against the database without writing
- * anything, and issue the token that apply_import requires.
- *
- * It uses the same ImportService as the web UI's upload, so the preview is
- * also saved as an import and appears in the web UI's recent imports.
- */
 final class PreviewImportTool implements Tool
 {
     use FileArgument;
 
-    /** How many problem rows to include in the answer (the web UI has them all). */
     private const int PROBLEM_ROWS = 20;
 
     public function __construct(
@@ -57,7 +49,6 @@ final class PreviewImportTool implements Tool
 
     public function annotations(): array
     {
-        // readOnlyHint: it changes no enrolments (it only saves the preview).
         return ['title' => 'Preview enrolment import', 'readOnlyHint' => true, 'openWorldHint' => false];
     }
 
@@ -68,7 +59,6 @@ final class PreviewImportTool implements Tool
         $import = $this->imports->upload($path, basename($path));
         $token = $this->tokens->issue($import);
 
-        // The rows that won't be applied, with why: the part a person must look at.
         $page = $this->imports->rows($import, [Action::Skip, Action::Conflict], null, 1, self::PROBLEM_ROWS);
         $problems = array_map(static fn (array $row): array => [
             'line' => $row['line'],
@@ -81,7 +71,6 @@ final class PreviewImportTool implements Tool
         $expiresAt = $import->created_at->copy()->addMinutes($this->tokenTtlMinutes);
         $counts = $import->preview_counts;
 
-        // --- The text the agent reads --------------------------------------------
         $lines = [sprintf('Preview of %s: %d rows. Nothing has been written.', $import->original_filename, array_sum($counts)), ''];
         foreach (Action::cases() as $action) {
             $lines[] = sprintf('  %-10s %d', $action->value, $counts[$action->value] ?? 0);
@@ -95,8 +84,6 @@ final class PreviewImportTool implements Tool
             }
         }
 
-        // Stored enrolments the file leaves out. Deleting is the part most
-        // worth a human's attention, so it gets its own clearly worded section.
         $deletionCounts = $import->preview_deletions;
         $deletionPage = $this->imports->deletions($import, 1, self::PROBLEM_ROWS);
         $deletions = $deletionPage->items();

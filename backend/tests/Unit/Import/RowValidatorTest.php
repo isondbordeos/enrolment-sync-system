@@ -15,13 +15,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Unit tests for validating one row: which reason code each kind of bad
- * data gets, and what the valid, normalised record looks like.
- *
- * The rows are built in memory (no files), because the reader is tested
- * separately. This keeps each test about validation only.
- */
 final class RowValidatorTest extends TestCase
 {
     #[Test]
@@ -40,8 +33,6 @@ final class RowValidatorTest extends TestCase
         $this->assertSame(Reason::Ok, $row->reason());
         $this->assertSame([], $row->problems);
 
-        // "?->" (nullsafe operator) gives null instead of an error if
-        // $row->record is null. assertTrue above already proved it isn't.
         $record = $row->record;
         $this->assertSame('jane.doe@example.com', $record?->email);
         $this->assertSame('Jane', $record?->firstName);
@@ -49,7 +40,6 @@ final class RowValidatorTest extends TestCase
         $this->assertSame('CS101', $record?->courseCode);
         $this->assertSame(Role::Student, $record?->role);
         $this->assertSame(Status::Active, $record?->status);
-        // 09:00 Auckland (UTC+13 in March) is 20:00 UTC the day before.
         $this->assertSame('2026-03-10 20:00:00', $record?->startsAt->format('Y-m-d H:i:s'));
     }
 
@@ -61,11 +51,6 @@ final class RowValidatorTest extends TestCase
         $this->assertSame('not-an-email', $row->raw['email']);
     }
 
-    /**
-     * One bad value per case: the reason code it must produce.
-     *
-     * @return array<string, array{array<string, string>, Reason}>
-     */
     public static function singleProblems(): array
     {
         return [
@@ -86,7 +71,6 @@ final class RowValidatorTest extends TestCase
         ];
     }
 
-    /** @param  array<string, string>  $overrides */
     #[Test]
     #[DataProvider('singleProblems')]
     public function each_problem_gets_its_reason_code(array $overrides, Reason $expected): void
@@ -113,19 +97,16 @@ final class RowValidatorTest extends TestCase
     public function every_problem_is_reported_and_the_highest_priority_one_is_the_reason(): void
     {
         $row = (new RowValidator)->validate($this->record([
-            'email' => 'broken@',         // invalid_email
-            'last_name' => '',            // missing_field (highest priority)
-            'starts_at' => 'not a date',  // bad_date
+            'email' => 'broken@',
+            'last_name' => '',
+            'starts_at' => 'not a date',
         ]));
 
-        // The single reason code: missing_field outranks the others.
         $this->assertSame(Reason::MissingField, $row->reason());
 
-        // But all three problems are listed, with their columns.
         $fields = array_map(static fn (Problem $p): string => $p->field, $row->problems);
         $this->assertSame(['email', 'last_name', 'starts_at'], $fields);
 
-        // And the message names each problem clearly.
         $this->assertStringContainsString("email: 'broken@' is not a valid email address", $row->message());
         $this->assertStringContainsString('last_name: is empty', $row->message());
         $this->assertStringContainsString("starts_at: 'not a date' is not an ISO-8601 date-time", $row->message());
@@ -134,8 +115,6 @@ final class RowValidatorTest extends TestCase
     #[Test]
     public function ends_before_start_is_not_checked_when_a_date_is_invalid(): void
     {
-        // With a broken start date, "ends before start" can't be judged, so
-        // only the bad_date problem is reported.
         $row = (new RowValidator)->validate($this->record(['starts_at' => 'garbage']));
 
         $this->assertSame(Reason::BadDate, $row->reason());
@@ -150,10 +129,6 @@ final class RowValidatorTest extends TestCase
         $this->assertSame("role: 'admin' is not a valid role (expected one of: student, teacher, assistant)", $row->message());
     }
 
-    /**
-     * A validator whose clock always says 2026-12-15 00:00 UTC
-     * (13:00 the same day in Auckland, which is on daylight time, +13:00).
-     */
     private function validatorAtFixedTime(): RowValidator
     {
         return new RowValidator(clock: static fn (): DateTimeImmutable => new DateTimeImmutable('2026-12-15T00:00:00Z'));
@@ -169,13 +144,6 @@ final class RowValidatorTest extends TestCase
         $this->assertSame("source_updated_at: '2062-02-11T08:00:00' is in the future", $row->message());
     }
 
-    /**
-     * The edge of the tolerance. "Now" is 2026-12-15 13:00 Auckland time;
-     * one day later is 2026-12-16 13:00. Up to that moment is accepted,
-     * one second after it is not.
-     *
-     * @return array<string, array{string, bool}>
-     */
     public static function nearTheTolerance(): array
     {
         return [
@@ -197,8 +165,6 @@ final class RowValidatorTest extends TestCase
     #[Test]
     public function future_course_dates_are_fine(): void
     {
-        // Courses are often enrolled before they start: only
-        // source_updated_at can't be in the future.
         $row = $this->validatorAtFixedTime()->validate($this->record([
             'starts_at' => '2030-02-01T09:00:00',
             'ends_at' => '2030-06-30T17:00:00',
@@ -207,11 +173,6 @@ final class RowValidatorTest extends TestCase
         $this->assertTrue($row->isValid());
     }
 
-    /**
-     * Build a valid row, then replace the given columns.
-     *
-     * @param  array<string, string>  $overrides
-     */
     private function record(array $overrides = [], int $line = 1): CsvRecord
     {
         return new CsvRecord($line, [

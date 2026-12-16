@@ -1,45 +1,24 @@
-// TypeScript settings for the browser app (everything in src/).
-// Reference: https://www.typescriptlang.org/tsconfig
 {
   "compilerOptions": {
-    // Where `tsc -b` stores its cache, to make later checks faster.
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
-    // Which JavaScript version and built-in APIs we can use. DOM adds the
-    // browser APIs (document, fetch, ...).
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
-    // Load Vite's client types (import.meta.env, CSS imports, ...).
     "types": ["vite/client"],
-    // Don't type-check library .d.ts files in node_modules (faster, and not our code).
     "skipLibCheck": true,
 
-    /* Bundler mode: Vite, not tsc, turns the code into JavaScript. */
     "moduleResolution": "bundler",
-    // Allow `import ... from './App.tsx'` with the real file extension.
     "allowImportingTsExtensions": true,
-    // Imports that are only types must say so (`import type`), so the
-    // bundler can drop them safely.
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
-    // Type-check only; don't write .js files (Vite does that).
     "noEmit": true,
-    // Compile JSX with React 17+'s automatic runtime (no `import React` needed).
     "jsx": "react-jsx",
 
-    /* Strictness: catch more mistakes at compile time. */
-    // Turns on the whole family of strict checks, e.g. null and undefined must be handled.
     "strict": true,
-    // Error on variables and parameters that are declared but never used.
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    // Error when a switch case falls through to the next one without break/return.
     "noFallthroughCasesInSwitch": true,
-    // array[i] and record[key] have type "T | undefined", because the
-    // element might not exist.
     "noUncheckedIndexedAccess": true,
-    // An optional property `x?: string` may be left out, but not explicitly
-    // set to undefined.
     "exactOptionalPropertyTypes": true
   },
   "include": ["src"]

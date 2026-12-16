@@ -6,15 +6,8 @@ namespace App\Mcp\Tools;
 
 use App\Mcp\ToolError;
 
-/**
- * Reads and checks the "file" argument both tools take.
- *
- * A "trait" is a set of methods that classes can include ("use"), so the
- * two tools share this code without needing a common parent class.
- */
 trait FileArgument
 {
-    /** The JSON Schema for the "file" argument. */
     private static function fileSchema(): array
     {
         return [
@@ -23,12 +16,6 @@ trait FileArgument
         ];
     }
 
-    /**
-     * @param  array<string, mixed>  $arguments
-     * @return string The absolute path of a readable file.
-     *
-     * @throws ToolError With a message the agent can act on.
-     */
     private function file(array $arguments): string
     {
         $path = $arguments['file'] ?? null;
@@ -46,7 +33,6 @@ trait FileArgument
             throw new ToolError("File is not readable: {$path}");
         }
 
-        // realpath: the absolute path with no "..", for clear messages.
         return (string) realpath($path);
     }
 }

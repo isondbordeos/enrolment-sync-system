@@ -10,14 +10,6 @@ use Symfony\Component\Process\Process;
 use Tests\TestCase;
 use Tests\Unit\Import\TempFiles;
 
-/**
- * Tests `php bin/sync import --dry-run` end to end, by running the real
- * script as a separate process, exactly the way reviewers will.
- *
- * No RefreshDatabase: the child process has its own database connection,
- * so it can't see a transaction opened here. These tests only read from
- * the database, and they check that the dry run left it untouched.
- */
 final class ImportCommandTest extends TestCase
 {
     use TempFiles;
@@ -26,8 +18,6 @@ final class ImportCommandTest extends TestCase
     {
         parent::setUp();
 
-        // Make sure the tables exist (a no-op if they already do), so the
-        // before/after row counts below can be taken.
         $this->artisan('migrate', ['--force' => true]);
     }
 
@@ -39,9 +29,6 @@ final class ImportCommandTest extends TestCase
         $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
         $this->assertSame('', $process->getErrorOutput(), 'nothing may be mixed into the output');
 
-        // Build the expected document by hand, then compare the raw text.
-        // Comparing text (not decoded arrays) also checks the key order and
-        // that there are no extra keys or spaces.
         $rows = [];
         foreach (range(1, 36) as $line) {
             [$action, $reason] = match ($line) {
@@ -74,7 +61,6 @@ final class ImportCommandTest extends TestCase
 
         $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
         $output = $process->getOutput();
-        // The row with the bad email names the problem and the value.
         $this->assertMatchesRegularExpression("/\s5  skip\s+invalid_email\s+email: 'john@example.com@example.com' is not a valid email address/", $output);
         $this->assertStringContainsString('Dry run: 36 rows — 32 create, 0 update, 0 unchanged, 2 skip, 2 conflict. Nothing was written.', $output);
     }
@@ -98,7 +84,6 @@ final class ImportCommandTest extends TestCase
 
         $this->assertSame(1, $process->getExitCode());
         $this->assertStringContainsString('Missing required column(s): email, first_name', $process->getErrorOutput());
-        // No half-written JSON on stdout.
         $this->assertSame('', $process->getOutput());
     }
 
@@ -116,12 +101,6 @@ final class ImportCommandTest extends TestCase
         $this->assertSame('', $process->getOutput());
     }
 
-    /**
-     * Run `php bin/sync <arguments>` as a child process and wait for it.
-     *
-     * @param  list<string>  $arguments
-     * @param  array<string, string>  $env  Extra environment variables for the child.
-     */
     private function sync(array $arguments, array $env = []): Process
     {
         $process = new Process([PHP_BINARY, base_path('bin/sync'), ...$arguments], base_path(), $env);

@@ -97,5 +97,4 @@ protect this, the wrong version was put back once: 3 tests failed.
   TypeScript strict) and a manual run of the real commands.
 - The git history is in small commits per piece of work, so each change can
   be reviewed on its own.
-- I am responsible for all of the code and can explain any of it; the
-  comments in each file were written for exactly that.
+- I am responsible for all of the code and can explain any of it.

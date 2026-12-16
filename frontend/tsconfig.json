@@ -1,10 +1,3 @@
-// Root TypeScript config. TypeScript allows comments in tsconfig files.
-//
-// The project is split in two, because the code runs in two different places:
-//   tsconfig.app.json   the React app, which runs in the browser
-//   tsconfig.node.json  vite.config.ts, which runs in Node.js
-// `tsc -b` ("build mode") checks both. This file only points at them, so its
-// own "files" list is empty.
 {
   "files": [],
   "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]

@@ -1,8 +1,3 @@
-/**
- * A list of the most recent imports, so a user can go back to a preview
- * (e.g. after closing the tab) or look at an earlier result.
- */
-
 import { listImports } from '../api/client.ts'
 import { useApi } from '../hooks/useApi.ts'
 import { formatDateTime, plural } from '../lib/labels.ts'
@@ -13,7 +8,6 @@ interface Props {
 }
 
 export function RecentImports({ onOpen }: Props) {
-  // [] = no dependencies: load once when the component first appears.
   const { state } = useApi(listImports, [])
 
   return (
@@ -26,8 +20,6 @@ export function RecentImports({ onOpen }: Props) {
 
       {state.status === 'ok' && state.data.length > 0 && (
         <ul className="recent">
-          {/* key tells React which list item is which, so it can update
-              the list efficiently when it changes. */}
           {state.data.map((item) => (
             <li key={item.id}>
               <button type="button" className="link" onClick={() => onOpen(item.id)}>

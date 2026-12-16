@@ -15,19 +15,13 @@ use PDOException;
 
 final class ImportCommand extends SyncCommand
 {
-    /** @var list<string> */
     private const array FORMATS = ['json', 'text'];
 
-    /**
-     *
-     * @var string
-     */
     protected $signature = 'import
         {--file= : Path to the enrolments CSV file}
         {--dry-run : Show what would change without writing to the database}
         {--format=text : Output format: json or text}';
 
-    /** @var string */
     protected $description = 'Import an enrolments CSV file';
 
     public function handle(Importer $importer): int
@@ -54,14 +48,10 @@ final class ImportCommand extends SyncCommand
                 ? $this->printJson($importer, $file, $dryRun)
                 : $this->printText($importer, $file, $dryRun);
         } catch (ImportException $e) {
-            // An expected failure with a message written for the user: the
-            // file is unusable, another import is running, or the tables
-            // don't exist yet. Nothing was written (the import is all or nothing).
             $this->error($e->getMessage());
 
             return ExitCode::FAILURE;
         } catch (QueryException|PDOException $e) {
-            // The database is unreachable or refused a query.
             $this->error('Database error: '.$this->firstLine(($e->getPrevious() ?? $e)->getMessage()));
 
             return ExitCode::FAILURE;
@@ -124,9 +114,6 @@ final class ImportCommand extends SyncCommand
                     $row->message,
                 ));
             },
-            // Deletions arrive after all the rows. Each is printed as it
-            // arrives (not collected first), so even a file that leaves out
-            // most of the database uses no extra memory.
             function (Deletion $d) use (&$firstDeletion): void {
                 if ($firstDeletion) {
                     $this->newLine();
@@ -140,10 +127,6 @@ final class ImportCommand extends SyncCommand
         $this->printSummary($report);
     }
 
-    /**
-     * @param  callable(RowResult): void  $onRow
-     * @param  (callable(Deletion): void)|null  $onDeletion
-     */
     private function runImport(Importer $importer, string $file, bool $dryRun, callable $onRow, ?callable $onDeletion = null): ImportReport
     {
         return $dryRun
@@ -151,15 +134,8 @@ final class ImportCommand extends SyncCommand
             : $importer->apply($file, $onRow, $onDeletion);
     }
 
-    /**
-     * "Dry run: 36 rows — 32 create, 0 update, 0 unchanged, 2 skip, 2 conflict. Nothing was written."
-     * "Import: 36 rows — 32 create, ... . 32 enrolments written."
-     * When the file leaves stored enrolments out, a last sentence says so:
-     * "... Not in the file: 3 enrolments deleted (1 person removed), 1 kept as newer."
-     */
     private function printSummary(ImportReport $report): void
     {
-        // array_map over the enum cases builds "32 create", "0 update", ...
         $parts = array_map(
             static fn (Action $action): string => $report->count($action).' '.$action->value,
             Action::cases(),
@@ -177,7 +153,6 @@ final class ImportCommand extends SyncCommand
         ).$this->deletionSentence($report));
     }
 
-    /** " Not in the file: ..." or "" when nothing is left out. */
     private function deletionSentence(ImportReport $report): string
     {
         ['delete' => $delete, 'kept' => $kept, 'people' => $people] = $report->deletions;
@@ -194,19 +169,16 @@ final class ImportCommand extends SyncCommand
         );
     }
 
-    /** "1 enrolment" / "3 enrolments". */
     private function enrolments(int $n): string
     {
         return $n.' enrolment'.($n === 1 ? '' : 's');
     }
 
-    /** Database messages can span several lines; the first one says what went wrong. */
     private function firstLine(string $message): string
     {
         return trim(strtok($message, "\n") ?: $message);
     }
 
-    /** Shortcut for a usage error that shows this command's usage line. */
     private function usage(string $message): int
     {
         return $this->usageError($message, 'php bin/sync import --file <csv> [--dry-run] [--format=json|text]');

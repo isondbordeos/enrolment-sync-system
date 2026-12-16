@@ -1,28 +1,14 @@
-/**
- * The stored enrolments this file leaves out.
- *
- * The file is the source of truth, so applying it deletes them, except
- * ones whose stored version is newer than anything in the file: those are
- * kept, and the message says why. This panel shows them all BEFORE Apply,
- * so nothing disappears without being seen first.
- *
- * Its page number is kept in this component (not the URL): it's a
- * secondary list, usually short.
- */
-
 import { useState } from 'react'
 import { getDeletions } from '../api/client.ts'
 import type { DeletionCounts } from '../api/types.ts'
 import { useApi } from '../hooks/useApi.ts'
 import { formatCount, plural } from '../lib/labels.ts'
 
-/** Rows per page. */
 const PER_PAGE = 50
 
 interface Props {
   importId: string
   counts: DeletionCounts
-  /** True once applied: wording switches from "will" to "were". */
   applied: boolean
 }
 
@@ -34,7 +20,6 @@ export function DeletionsTable({ importId, counts, applied }: Props) {
     <section className="card">
       <h3>Not in this file</h3>
       <p>
-        {/* Two sentences, built from the counts; "will be" before apply, "were" after. */}
         {counts.delete > 0 && (
           <>
             <strong className="error">
@@ -72,7 +57,6 @@ export function DeletionsTable({ importId, counts, applied }: Props) {
               </thead>
               <tbody>
                 {state.data.data.map((d) => (
-                  // Email + course identify an enrolment, so they make a unique key.
                   <tr key={`${d.email}|${d.course_code}`}>
                     <td>
                       <span className={`badge ${d.deleted ? 'action-conflict' : 'action-unchanged'}`}>
@@ -91,7 +75,6 @@ export function DeletionsTable({ importId, counts, applied }: Props) {
             </table>
           </div>
 
-          {/* Only show paging when there's more than one page. */}
           {state.data.meta.last_page > 1 && (
             <nav className="pager" aria-label="Deletion pages">
               <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>

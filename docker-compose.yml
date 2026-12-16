@@ -1,101 +1,55 @@
-# docker-compose.yml: describes the three containers that make up the app
-# and how they connect. `docker compose up` starts them all.
-#
-# The ${NAME:-default} syntax means: use the NAME variable from the shell or
-# from a .env file next to this file, and fall back to "default" if it isn't
-# set. So nothing here is hard-coded: copy .env.example to .env to change it.
-# The defaults are for local development only.
 services:
-  # --- PostgreSQL database ---------------------------------------------------
   db:
-    # The official Postgres image, major version 16 (what the brief asks for).
     image: postgres:16
     environment:
-      # The image reads these on first start to create the database and user.
       POSTGRES_DB: ${DB_DATABASE:-app}
       POSTGRES_USER: ${DB_USERNAME:-app}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
-      # Our own variable, read by the init script below, which creates a
-      # separate database for the test suite.
       TEST_DB_DATABASE: ${TEST_DB_DATABASE:-app_test}
     ports:
-      # Publish Postgres so desktop tools (DBeaver, pgAdmin, TablePlus...)
-      # can connect at localhost:5433. The app itself doesn't need this:
-      # containers reach the database as "db" on Compose's own network.
-      # "127.0.0.1:" accepts connections from this computer only, not from
-      # others on the network. 5433 rather than 5432 avoids clashing with a
-      # Postgres already running on your machine; change it with DB_PORT.
       - "127.0.0.1:${DB_PORT:-5433}:5432"
     volumes:
-      # A named volume keeps the database files when the container is
-      # recreated. Postgres 16 stores its data in /var/lib/postgresql/data.
       - db_data_pg16:/var/lib/postgresql/data
-      # Scripts in /docker-entrypoint-initdb.d run once, on an empty volume.
-      # ":ro" mounts the folder read-only inside the container.
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      # pg_isready succeeds once the server accepts connections. Other
-      # services wait for this before starting (see depends_on below).
-      # "$$" escapes the "$", so the container's shell (not Compose) expands
-      # the variable.
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 5s
       retries: 20
 
-  # --- Laravel (PHP 8.4) API and CLI -----------------------------------------
   backend:
-    # Build the image from backend/Dockerfile.
     build: ./backend
-    # Run as your own user ID so files the container creates (vendor/, logs)
-    # stay editable on your machine.
     user: "${UID:-1000}:${GID:-1000}"
     ports:
-      # "host:container": the API listens on 8000 inside the container and is
-      # published on BACKEND_PORT on your machine.
       - "${BACKEND_PORT:-8000}:8000"
     environment:
-      # Real environment variables take precedence over backend/.env, so the
-      # database settings come from one place: this file and the root .env.
       DB_CONNECTION: pgsql
-      DB_HOST: db # The service name above doubles as its hostname.
+      DB_HOST: db
       DB_PORT: 5432
       DB_DATABASE: ${DB_DATABASE:-app}
       DB_USERNAME: ${DB_USERNAME:-app}
       DB_PASSWORD: ${DB_PASSWORD:-secret}
-      # Read by backend/tests/bootstrap.php so tests use their own database.
       TEST_DB_DATABASE: ${TEST_DB_DATABASE:-app_test}
       FRONTEND_URL: http://localhost:${FRONTEND_PORT:-5173}
-      # `php artisan serve` handles one request at a time by default. With
-      # several workers, the UI stays responsive while a long import runs.
       PHP_CLI_SERVER_WORKERS: ${PHP_CLI_SERVER_WORKERS:-4}
     volumes:
-      # Bind-mount the source code so your edits take effect without a rebuild.
       - ./backend:/var/www/html
     depends_on:
-      # Wait until the database's healthcheck passes, not just until its
-      # container has started.
       db:
         condition: service_healthy
 
-  # --- React + TypeScript web UI (Vite dev server) ---------------------------
   frontend:
     build: ./frontend
     user: "${UID:-1000}:${GID:-1000}"
     ports:
       - "${FRONTEND_PORT:-5173}:5173"
     environment:
-      # Vite exposes variables that start with VITE_ to browser code. The
-      # browser runs on your machine, so it needs the host port, not "backend".
       VITE_API_URL: http://localhost:${BACKEND_PORT:-8000}
-      # npm needs a writable cache folder when running as a non-root user.
       npm_config_cache: /tmp/.npm
     volumes:
       - ./frontend:/app
     depends_on:
       - backend
 
-# Named volumes managed by Docker. They live until you remove them with
-# `docker compose down -v` or `docker volume rm`.
 volumes:
   db_data_pg16:

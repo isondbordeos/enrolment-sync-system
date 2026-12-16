@@ -1,14 +1,8 @@
-# Local settings, which may contain passwords. .env.example is the template.
 .env
 
-# Extra files Windows adds next to downloaded files ("Mark of the Web").
 *:Zone.Identifier
 
-# The challenge brief, marked "commercial in confidence": keep it out of
-# the repository, which is shared for review.
 /docs/
 
-# The original starter files, kept locally for reference. What the project
-# uses from them is already in the repository (e.g. backend/sample/).
 /starter-data/
 /starter.zip

@@ -1,10 +1,3 @@
-/**
- * Unit tests for the hash router. Run with `npm test`.
- *
- * Vitest's describe() groups related tests, it() is one test, and
- * expect(x).toEqual(y) compares values deeply (field by field).
- */
-
 import { describe, expect, it } from 'vitest'
 import { buildHash, parseHash, type Route } from './route.ts'
 
@@ -58,7 +51,6 @@ describe('buildHash', () => {
     expect(buildHash(route)).toBe(`#/imports/${ID}?action=skip,conflict&reason=stale_source&page=2`)
   })
 
-  // A "round trip": building a hash and parsing it back must give the same route.
   it.each<Route>([
     { name: 'home' },
     { name: 'import', id: ID, filters: { actions: [], reason: null }, page: 1 },

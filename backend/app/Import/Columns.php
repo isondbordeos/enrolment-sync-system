@@ -4,13 +4,6 @@ declare(strict_types=1);
 
 namespace App\Import;
 
-/**
- * The CSV columns an enrolment file must contain, as listed in the brief.
- *
- * Order doesn't matter: the reader finds columns by their header name, so a
- * file with the columns in a different order still works. Extra columns
- * (like the sample's "notes") are allowed and ignored.
- */
 final class Columns
 {
     public const string EMAIL = 'email';
@@ -31,7 +24,6 @@ final class Columns
 
     public const string SOURCE_UPDATED_AT = 'source_updated_at';
 
-    /** @var list<string> Every column that must be present in the header. */
     public const array REQUIRED = [
         self::EMAIL,
         self::FIRST_NAME,

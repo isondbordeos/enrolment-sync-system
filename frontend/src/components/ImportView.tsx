@@ -1,11 +1,3 @@
-/**
- * The page for one import: its totals, the Apply step (or its result), the
- * rejects.csv download, and the table of rows.
- *
- * Filters and page number come from the URL (see lib/route.ts) and are
- * changed through onNavigate, so Back/Forward and reloading keep them.
- */
-
 import { getImport, rejectsUrl } from '../api/client.ts'
 import type { Action, RowFilters } from '../api/types.ts'
 import { useApi } from '../hooks/useApi.ts'
@@ -20,7 +12,6 @@ interface Props {
   id: string
   filters: RowFilters
   page: number
-  /** Change the filters and/or page (updates the URL). */
   onNavigate: (filters: RowFilters, page: number) => void
   onBack: () => void
 }
@@ -44,12 +35,10 @@ export function ImportView({ id, filters, page, onNavigate, onBack }: Props) {
 
   const summary = state.data
   const applied = summary.result !== null
-  // Show the actual result once applied, otherwise the preview.
   const counts = summary.result?.counts ?? summary.preview.counts
   const deletions = summary.result?.deletions ?? summary.preview.deletions
   const rejects = counts.skip + counts.conflict
 
-  /** Turn an action tile on or off; filtering always restarts at page 1. */
   function toggleAction(action: Action) {
     const actions = filters.actions.includes(action)
       ? filters.actions.filter((a) => a !== action)
@@ -78,12 +67,9 @@ export function ImportView({ id, filters, page, onNavigate, onBack }: Props) {
             {plural(deletions.delete, 'enrolment')} deleted.
           </p>
         ) : (
-          // replace() swaps in the applied import the API returned, without another request.
           <ApplyPanel summary={summary} onApplied={replace} onRefresh={reload} />
         )}
 
-        {/* A normal link (with the download attribute) lets the browser
-            stream the file to disk with its usual download UI. */}
         {rejects > 0 && (
           <p>
             <a className="button" href={rejectsUrl(summary.id)} download>
@@ -94,14 +80,10 @@ export function ImportView({ id, filters, page, onNavigate, onBack }: Props) {
         )}
       </section>
 
-      {/* Only when the file leaves stored enrolments out. key: rebuilt
-          after apply, to fetch what actually happened. */}
       {deletions.delete + deletions.kept > 0 && (
         <DeletionsTable key={`d-${summary.status}`} importId={summary.id} counts={deletions} applied={applied} />
       )}
 
-      {/* key: when the import changes from preview to applied, the rows
-          table is rebuilt so it fetches the actual results. */}
       <RowsTable
         key={summary.status}
         importId={summary.id}

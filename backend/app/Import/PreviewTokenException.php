@@ -4,11 +4,6 @@ declare(strict_types=1);
 
 namespace App\Import;
 
-/**
- * A preview token was refused by apply: missing, forged, expired, already
- * used, or issued for a different file. The message says which, and what
- * to do instead.
- */
 final class PreviewTokenException extends ImportException
 {
     public static function invalid(): self

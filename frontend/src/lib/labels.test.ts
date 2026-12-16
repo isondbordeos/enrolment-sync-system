@@ -1,5 +1,3 @@
-/** Unit tests for the display helpers. */
-
 import { describe, expect, it } from 'vitest'
 import { formatCount, plural } from './labels.ts'
 

@@ -1,17 +1,8 @@
-/**
- * The classified rows of an import, one page at a time, with filters.
- *
- * Only one page (100 rows) is ever fetched and drawn, so the screen stays
- * fast even for a 200,000-row file. The backend does the filtering and
- * counting.
- */
-
 import { getRows } from '../api/client.ts'
 import { REASONS, type ImportRow, type Reason, type RowFilters } from '../api/types.ts'
 import { useApi } from '../hooks/useApi.ts'
 import { ACTION_LABELS, REASON_LABELS, formatCount } from '../lib/labels.ts'
 
-/** Rows per page. The API allows up to 500. */
 const PER_PAGE = 100
 
 interface Props {
@@ -22,8 +13,6 @@ interface Props {
 }
 
 export function RowsTable({ importId, filters, page, onChange }: Props) {
-  // Arrays are compared by identity in dependency lists, so the actions are
-  // turned into a string; otherwise every render would count as a change.
   const { state } = useApi(
     () => getRows(importId, filters, page, PER_PAGE),
     [importId, filters.actions.join(','), filters.reason, page],
@@ -36,7 +25,6 @@ export function RowsTable({ importId, filters, page, onChange }: Props) {
       <div className="title-row">
         <h3>Rows</h3>
 
-        {/* <select> for the reason filter. Its value is a string, so "" stands for "any". */}
         <label className="inline">
           Reason{' '}
           <select
@@ -70,7 +58,6 @@ export function RowsTable({ importId, filters, page, onChange }: Props) {
           {state.data.meta.total === 0 ? (
             <p className="muted">No rows match these filters.</p>
           ) : (
-            // The wrapper scrolls sideways on narrow screens instead of squashing the table.
             <div className="table-wrap">
               <table>
                 <thead>
@@ -107,11 +94,6 @@ export function RowsTable({ importId, filters, page, onChange }: Props) {
   )
 }
 
-/**
- * One table row. The values shown are the ORIGINAL values from the file
- * (before normalisation), so a user can find the row in their spreadsheet.
- * `?? ''` covers a column the file didn't have.
- */
 function Row({ row }: { row: ImportRow }) {
   const raw = row.raw
   return (
@@ -138,7 +120,6 @@ interface PagerProps {
   onPage: (page: number) => void
 }
 
-/** "Previous · Page 2 of 2,000 · Next", plus how many rows match. */
 function Pager({ page, lastPage, total, onPage }: PagerProps) {
   return (
     <nav className="pager" aria-label="Pages">

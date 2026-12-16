@@ -17,18 +17,8 @@ use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     *
-     * Laravel's "service container" builds objects for us: when a command or
-     * controller asks for an Importer, the container calls the function
-     * registered here. This is where configuration (config/import.php)
-     * reaches the import classes, which themselves never read config. That
-     * keeps them plain PHP and easy to test with any settings.
-     */
     public function register(): void
     {
-        // bind(): build a new instance each time one is asked for.
         $this->app->bind(RowValidator::class, static fn (Application $app): RowValidator => new RowValidator(
             new Normaliser,
             new LocalDateTimeParser((string) config('import.timezone')),
@@ -41,14 +31,11 @@ class AppServiceProvider extends ServiceProvider
             (int) config('import.lock_wait_seconds'),
         ));
 
-        // Signs and checks the MCP server's preview tokens with the app's secret key.
         $this->app->bind(PreviewTokens::class, static fn (): PreviewTokens => new PreviewTokens(
             (string) config('app.key'),
             (int) config('import.preview_token_ttl_minutes'),
         ));
 
-        // The MCP server and its two tools. ApplyImportTool's constructor
-        // only needs services, so the container builds it unaided.
         $this->app->bind(PreviewImportTool::class, static fn (Application $app): PreviewImportTool => new PreviewImportTool(
             $app->make(ImportService::class),
             $app->make(PreviewTokens::class),
@@ -61,11 +48,5 @@ class AppServiceProvider extends ServiceProvider
         ]));
     }
 
-    /**
-     * Bootstrap any application services.
-     */
-    public function boot(): void
-    {
-        //
-    }
+    public function boot(): void {}
 }

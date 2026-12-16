@@ -9,26 +9,15 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Unit tests for Normaliser: pure functions, so no database and no Laravel.
- * This class extends PHPUnit's plain TestCase (not Tests\TestCase, which
- * boots the whole application), so these tests run in milliseconds.
- *
- * Most tests use data providers: a table of "input => expected output",
- * with the test running once per row. Adding a new messy case means adding
- * one line to a table.
- */
 final class NormaliserTest extends TestCase
 {
     private Normaliser $normaliser;
 
-    /** Runs before each test: a fresh object, so tests can't affect each other. */
     protected function setUp(): void
     {
         $this->normaliser = new Normaliser;
     }
 
-    /** @return array<string, array{string, string}> description => [input, expected] */
     public static function emails(): array
     {
         return [
@@ -38,8 +27,6 @@ final class NormaliserTest extends TestCase
             'surrounding spaces' => ['  user@example.com  ', 'user@example.com'],
             'non-breaking space from Excel' => ["\u{00A0}user@example.com", 'user@example.com'],
             'zero-width space from copy-paste' => ["user@example.com\u{200B}", 'user@example.com'],
-            // Gmail-only rules are deliberately NOT applied: on most
-            // providers, a.b@ and ab@ are different mailboxes.
             'dots and plus tags kept' => ['a.b+tag@example.com', 'a.b+tag@example.com'],
         ];
     }
@@ -51,7 +38,6 @@ final class NormaliserTest extends TestCase
         $this->assertSame($expected, $this->normaliser->email($input));
     }
 
-    /** @return array<string, array{string, bool}> */
     public static function emailValidity(): array
     {
         return [
@@ -78,7 +64,6 @@ final class NormaliserTest extends TestCase
         $this->assertSame($valid, $this->normaliser->isValidEmail($email));
     }
 
-    /** @return array<string, array{string, string}> */
     public static function names(): array
     {
         return [
@@ -90,12 +75,10 @@ final class NormaliserTest extends TestCase
             'curly apostrophe made straight' => ["O\u{2019}Brien", "O'Brien"],
             'hyphenated' => ['MARY-JANE', 'Mary-Jane'],
             'two words' => ['ANNA MARIA', 'Anna Maria'],
-            // Mixed case is deliberate, so it's kept as typed.
             'mixed case kept: Mc' => ['McDonald', 'McDonald'],
             'mixed case kept: particles' => ['van der Berg', 'van der Berg'],
             'extra spaces collapsed' => ['  Mary   Jane  ', 'Mary Jane'],
             'tab inside' => ["Mary\tJane", 'Mary Jane'],
-            // NFC: "o" + combining macron becomes the single character "ō".
             'decomposed macron composed' => ["Po\u{0304}tae", "P\u{014D}tae"],
             'macron, all caps' => ['NGĀTI', 'Ngāti'],
             'no letters: placeholder' => ['-', ''],
@@ -129,7 +112,6 @@ final class NormaliserTest extends TestCase
     #[Test]
     public function clean_removes_control_characters(): void
     {
-        // "\x07" is the "bell" control character: junk from a broken export.
         $this->assertSame('abc', $this->normaliser->clean("a\x07bc"));
     }
 }

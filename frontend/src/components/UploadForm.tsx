@@ -1,10 +1,3 @@
-/**
- * The upload box: pick (or drop) a CSV file and send it for preview.
- *
- * When the upload succeeds, onUploaded receives the new import, and the
- * App navigates to its preview.
- */
-
 import { useState, type DragEvent, type FormEvent } from 'react'
 import { uploadImport } from '../api/client.ts'
 import type { ImportSummary } from '../api/types.ts'
@@ -17,17 +10,14 @@ export function UploadForm({ onUploaded }: Props) {
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // True while a file is dragged over the box, to highlight it.
   const [dragging, setDragging] = useState(false)
 
-  /** Remember the chosen file and clear any error from a previous attempt. */
   function choose(chosen: File | null) {
     setFile(chosen)
     setError(null)
   }
 
   async function submit(event: FormEvent) {
-    // A form's default behaviour is to reload the page; we send it ourselves.
     event.preventDefault()
     if (file === null) return
 
@@ -36,18 +26,14 @@ export function UploadForm({ onUploaded }: Props) {
     try {
       onUploaded(await uploadImport(file))
     } catch (e) {
-      // The backend's messages are written for people ("Missing required
-      // column(s): ..."), so they are shown as they are.
       setError(e instanceof Error ? e.message : 'Upload failed.')
     } finally {
-      // finally runs whether it worked or failed.
       setBusy(false)
     }
   }
 
-  /** Accept a file dropped onto the box. */
   function drop(event: DragEvent) {
-    event.preventDefault() // Stop the browser from opening the file itself.
+    event.preventDefault()
     setDragging(false)
     choose(event.dataTransfer.files[0] ?? null)
   }
@@ -60,13 +46,10 @@ export function UploadForm({ onUploaded }: Props) {
         written.
       </p>
 
-      {/* The <label> wraps the hidden file input, so clicking anywhere on
-          the box opens the file picker. The drag handlers make it a drop
-          target too. */}
       <label
         className={`dropzone${dragging ? ' dragging' : ''}`}
         onDragOver={(e) => {
-          e.preventDefault() // Required, or the browser won't allow a drop here.
+          e.preventDefault()
           setDragging(true)
         }}
         onDragLeave={() => setDragging(false)}
@@ -89,7 +72,6 @@ export function UploadForm({ onUploaded }: Props) {
         )}
       </label>
 
-      {/* role="alert" makes screen readers announce the error when it appears. */}
       {error !== null && (
         <p className="error" role="alert">
           {error}

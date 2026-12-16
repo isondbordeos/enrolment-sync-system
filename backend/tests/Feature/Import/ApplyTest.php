@@ -15,20 +15,6 @@ use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 use Tests\Unit\Import\TempFiles;
 
-/**
- * Tests applying an import: what ends up in the database.
- *
- * The rules from the brief tested here:
- *  - the file is the source of truth (creates and updates are written)
- *  - never overwrite stored data with older data
- *  - names normalised, emails normalised, timestamps stored in UTC
- *  - invalid / duplicate / conflicting rows are not written
- *  - importing the same file twice changes nothing the second time
- *
- * RefreshDatabase wraps each test in a transaction. The Importer's own
- * BEGIN/COMMIT then become "savepoints" inside it (Laravel handles that),
- * so even committed imports are undone after each test.
- */
 final class ApplyTest extends TestCase
 {
     use RefreshDatabase;
@@ -43,11 +29,9 @@ final class ApplyTest extends TestCase
 
         $this->assertFalse($report->dryRun);
         $this->assertSame(32, $report->count(Action::Create));
-        // 32 creates, each a different person.
         $this->assertSame(32, DB::table('people')->count());
         $this->assertSame(32, DB::table('enrolments')->count());
 
-        // The rows that were skipped or conflicting were NOT written.
         $this->assertFalse(DB::table('people')->where('email', 'like', 'john@%')->exists(), 'line 5: invalid email');
         $this->assertFalse(DB::table('people')->where('email', 'user10@example.com')->exists(), 'line 10: missing last name');
         $this->assertFalse(DB::table('people')->where('email', 'user15@example.com')->exists(), 'lines 15/16: role conflict');
@@ -65,8 +49,6 @@ final class ApplyTest extends TestCase
         $this->assertSame('Ann', $person?->first_name);
         $this->assertSame("O'Brien", $person?->last_name);
 
-        // to_char prints the stored moment in the connection's zone, UTC.
-        // 09:00 in Auckland in March (UTC+13) is 20:00 UTC the day before.
         $enrolment = DB::selectOne("SELECT course_code, role, status, to_char(starts_at, 'YYYY-MM-DD HH24:MI:SSOF') AS starts FROM enrolments");
         $this->assertSame('CS101', $enrolment->course_code);
         $this->assertSame('student', $enrolment->role);
@@ -83,8 +65,6 @@ final class ApplyTest extends TestCase
 
         $second = $this->apply($file);
 
-        // Nothing created or updated, and every column of every row (including
-        // the updated_at timestamps) exactly as before.
         $this->assertSame(0, $second->count(Action::Create));
         $this->assertSame(0, $second->count(Action::Update));
         $this->assertSame(32, $second->count(Action::Unchanged));
@@ -133,8 +113,6 @@ final class ApplyTest extends TestCase
     {
         $this->apply($this->csv([self::annRow(updatedAt: '2026-02-20T08:00:00')]));
 
-        // A new course for Ann, with a different name but an older timestamp:
-        // the enrolment is new, so it's created, but the name stays.
         $this->apply($this->csv([str_replace('CS101', 'MATH200', self::annRow(lastName: 'Old', updatedAt: '2026-01-01T08:00:00'))]));
 
         $this->assertSame('Lee', DB::table('people')->value('last_name'));
@@ -146,7 +124,7 @@ final class ApplyTest extends TestCase
     {
         $this->apply($this->csv([
             self::annRow(status: 'active'),
-            self::annRow(status: 'suspended', updatedAt: '2026-02-20T08:00:00'), // duplicate_in_file: skipped
+            self::annRow(status: 'suspended', updatedAt: '2026-02-20T08:00:00'),
         ]));
 
         $this->assertSame('active', DB::table('enrolments')->value('status'));
@@ -165,7 +143,6 @@ final class ApplyTest extends TestCase
     #[Test]
     public function applying_without_the_schema_is_refused_with_a_clear_message(): void
     {
-        // Dropped inside the test transaction, so it's restored afterwards.
         DB::statement('DROP TABLE enrolments');
         DB::statement('DROP TABLE people');
 
@@ -186,42 +163,26 @@ final class ApplyTest extends TestCase
     #[Test]
     public function a_future_typo_can_no_longer_block_later_exports(): void
     {
-        // An export with a typo: 2062 instead of 2026. It is rejected...
         $results = [];
         $this->apply($this->csv([self::annRow(updatedAt: '2062-02-11T08:00:00')]), $results);
         $this->assertSame('skip', $results[1]->action->value);
         $this->assertSame('bad_date', $results[1]->reason->value);
         $this->assertSame(0, DB::table('enrolments')->count());
 
-        // ...so the next, correct export is applied normally, instead of
-        // being skipped as "older" than the typo forever.
         $this->apply($this->csv([self::annRow(updatedAt: '2026-02-11T08:00:00')]), $results);
         $this->assertSame('create', $results[1]->action->value);
     }
-
-    // --- Helpers ----------------------------------------------------------------
 
     private static function annRow(string $role = 'student', string $status = 'active', string $updatedAt = '2026-02-11T08:00:00', string $lastName = 'Lee'): string
     {
         return "ann@example.com,Ann,{$lastName},CS101,{$role},2026-03-11T09:00:00,2026-11-11T17:00:00,{$status},{$updatedAt}";
     }
 
-    /**
-     * Write a CSV with the standard header and the given rows; return its path.
-     *
-     * @param  list<string>  $rows
-     */
     private function csv(array $rows): string
     {
         return $this->tempFile(implode("\n", [self::HEADER, ...$rows])."\n");
     }
 
-    /**
-     * Apply an import. If $results is passed, it's filled with line => RowResult.
-     * ("&" passes the caller's own variable, so this method can fill it.)
-     *
-     * @param  array<int, RowResult>  $results
-     */
     private function apply(string $path, array &$results = []): ImportReport
     {
         return $this->app->make(Importer::class)->apply($path, function (RowResult $row) use (&$results): void {
@@ -229,11 +190,6 @@ final class ApplyTest extends TestCase
         });
     }
 
-    /**
-     * Every column of every row of both tables, to compare before and after.
-     *
-     * @return array{people: list<array<string, mixed>>, enrolments: list<array<string, mixed>>}
-     */
     private function snapshot(): array
     {
         $rows = static fn (string $table): array => array_map(

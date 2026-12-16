@@ -10,16 +10,6 @@ use App\Import\Validation\RowValidator;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Reader + validator together, on the real starter sample file.
- *
- * Expected results, worked out by reading the sample by hand:
- *  - line 5:  john@example.com@example.com  -> invalid_email
- *  - line 10: user10 has an empty last_name -> missing_field
- *  - every other line passes validation. (Line 16, USER15@EXAMPLE.COM, is
- *    valid on its own; its role conflict with line 15 is a cross-row check
- *    that comes in step 4.)
- */
 final class SampleFileValidationTest extends TestCase
 {
     #[Test]
@@ -33,7 +23,6 @@ final class SampleFileValidationTest extends TestCase
             $reasons[$record->line] = $validator->validate($record)->reason();
         }
 
-        // Every line is Ok, except the two known bad ones.
         $expected = array_fill(1, 36, Reason::Ok);
         $expected[5] = Reason::InvalidEmail;
         $expected[10] = Reason::MissingField;

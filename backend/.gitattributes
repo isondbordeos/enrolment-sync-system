@@ -10,5 +10,4 @@
 CHANGELOG.md export-ignore
 .styleci.yml export-ignore
 
-# Sample exports are test data: keep their bytes (CRLF, BOM, encoding) exactly.
 /sample/** -text
